@@ -9,7 +9,7 @@ Backend dikey modüllere ayrılır; her modül kendi içinde `domain / app / inf
 Redis yalnızca karne önbelleği içindir. Neden modüler monolit: ekip tek kişi, ürün tek dağıtım birimi yeter;
 sınırlar yine de modül düzeyinde zorlanır, böylece ileride ayrılabilir.
 
-**Stack:** Go 1.26+ (`net/http` + `chi`; iskelette yalnız `net/http` — `chi` yönlendirmeli ilk uçla, 0002, gelir) · PostgreSQL 16 (`pgx` + `sqlc`) · Redis 7 · React 18 + TypeScript + Vite ·
+**Stack:** Go 1.26+ (yalnız stdlib `net/http` `ServeMux`; `chi` kullanılmadı, `ServeMux` desen yönlendirmesi yetiyor) · PostgreSQL 16 (`pgx`, parametreli sorgular; `sqlc` yok, sorgu sayısı az; şema için kendi migration koşucusu `internal/platform/migrate`, ~70 satır) · Redis 7 · React 18 + TypeScript + Vite ·
 OpenTelemetry + Grafana · k6 · Docker Compose (yerel ve test altyapısı).
 
 ## Modules / components and ownership
@@ -47,6 +47,10 @@ Her madde `scripts/check` içindeki mimari testle (`internal/arch`) doğrulanır
 6. `scorecard` yazma yapan hiçbir `app` komutunu çağıramaz.
 7. `web/`, backend kodunu içe aktarmaz; sözleşme REST'tir.
 Üçüncü taraf kütüphane politikası: `docs/security.md`, "Dependencies".
+
+**Testli olanlar:** kural 1, 2 (`app` → `infra` yasağı), 3, 4 ve 5'in bir bölümü `internal/arch` içinde sınanır. Kural 6 ve 7 ile kural 2'nin geri kalanı
+(app'in başka paket içe aktarması) henüz testsizdir (backlog B-13). `http` paketlerinin Go paket adı stdlib ile karışmasın diye `idhttp` gibi önek alır;
+bütün yığını kuran uçtan uca testler katman dışında, `internal/<modül>/integration/` altında durur (kural 3 onları `http/` içinde yasaklar).
 
 ## Deliberately out of scope
 Mikroservis ayrımı, olay veriyolu/kuyruk altyapısı, muhasebe entegrasyonu, çoklu para birimi, teklif PDF üretimi,
