@@ -55,6 +55,7 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 - Test içinde `tail`/`head` ile boru: çıkış kodunu gizler, kırmızı check ile commit atılır — `check` çıkış kodu ayrıca denetlenir — 0002
 - `http.Server` yalnız `ReadHeaderTimeout` ile: yavaş gövde ve boş bağlantı goroutine tutar; sınırlı kaynağı (Argon2 yuvası) bekleyen istek bağlam süresiyle kesilmezse sınır DoS'a döner — dinleyici `server.NewHTTP` ile kurulur, girişin bağlam tavanı vardır (3 sn) ve testlidir — 0002
 - Kullanıcıyı devre dışı bırakmak yalnız `disabled_at` yazarsa açık erişim belirteci ömrü sonuna kadar çalışır — `Disable` oturumları aynı işlemde iptal eder, belirteç sorgusu da `disabled_at`'e bakar — 0002
+- Sızıntı testi (parola, belirteç, e-posta günlükte yok) üretim yolu hiçbir şey loglamadığında boş tamponla da geçer ve kendi yakalamasını kanıtlamaz — yakalamanın çalıştığı bilinen bir log satırıyla (kanarya) gösterilir; test yorumu gerçeği söyler — 0002
 
 ## Enforced by tooling
 `gofmt`, `go vet`, `golangci-lint`, `go build`, `govulncheck` (Go); `tsc --noEmit` (strict), ESLint, `npm audit` (web);
