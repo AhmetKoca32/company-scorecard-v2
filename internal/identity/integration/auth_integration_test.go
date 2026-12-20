@@ -63,6 +63,7 @@ type stack struct {
 	seed   *infra.Postgres // owner
 	pool   *pgxpool.Pool   // owner
 	hasher *infra.Argon2
+	rt     *pgxpool.Pool // runtime role, for tests that run SQL as the application would
 	org    string
 }
 
@@ -91,10 +92,16 @@ func start(t *testing.T) *stack {
 	clk := clock.Real{}
 	dg := infra.NewDigester([]byte("0123456789abcdef0123456789abcdef"))
 	store := infra.NewPostgres(pool.Pool, infra.IDs{}, dg)
+	sink := infra.NewAuditSink(infra.NewAuditLog(eventlog.NewWriter(pool.Pool), dg, clk), 256, 5*time.Second, clk, logger)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = sink.Close(ctx)
+	})
 	seed := infra.NewPostgres(admin, infra.IDs{}, dg)
 	svc := app.NewService(app.Deps{
 		Users: store, Throttle: store, Sessions: store,
-		Events: infra.NewAuditLog(eventlog.NewWriter(pool.Pool), dg, clk),
+		Events: infra.NewAuditLog(eventlog.NewWriter(pool.Pool), dg, clk), Audit: sink,
 		Hasher: hasher, Tokens: infra.Tokens{}, Norm: infra.EmailNormalizer{}, Clock: clk, IDs: infra.IDs{}, Log: logger,
 	}, app.Settings{MaxFailures: 5, LockFor: 15 * time.Minute, AccessTTL: 15 * time.Minute, RefreshTTL: 7 * 24 * time.Hour})
 	h := idhttp.New(idhttp.Options{Service: svc, Limiter: ratelimit.New(clk, 1000, time.Minute, 100), Now: clk.Now, Log: logger})
@@ -117,7 +124,7 @@ func start(t *testing.T) *stack {
 			t.Fatal(err)
 		}
 	}
-	return &stack{logs: logs, srv: srv, store: store, seed: seed, pool: admin, hasher: hasher, org: org}
+	return &stack{logs: logs, srv: srv, store: store, seed: seed, pool: admin, hasher: hasher, rt: pool.Pool, org: org}
 }
 
 type session struct {

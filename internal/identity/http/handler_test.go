@@ -31,6 +31,23 @@ type stub struct {
 	authErr   error
 	logoutAcc string
 	logoutRef string
+	profiles  []profileCall
+}
+
+// profileCall is what the handler passed to Service.Profile.
+type profileCall struct {
+	actor  app.SessionView
+	id, ip string
+}
+
+func (s *stub) Profile(_ context.Context, actor app.SessionView, id, ip string) (app.Profile, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.profiles = append(s.profiles, profileCall{actor, id, ip})
+	if id == "u2" {
+		return app.Profile{ID: "u2", Name: "Ayşe Yılmaz", Role: "sales"}, nil
+	}
+	return app.Profile{}, app.ErrNotFound
 }
 
 func (s *stub) Login(ctx context.Context, in app.LoginInput) (app.LoginResult, error) {
@@ -339,5 +356,88 @@ func TestLoginHasADeadline(t *testing.T) {
 	}
 	if time.Since(start) > 2*time.Second {
 		t.Fatalf("the request was not cut off in time: %v", time.Since(start))
+	}
+}
+
+// AC-1: nothing the client sends chooses the organization; the service gets the session's.
+func TestUserProfileIgnoresClientOrganization(t *testing.T) {
+	f := newFixture(t, true)
+	auth := map[string]string{"Authorization": "Bearer ACCESS-SECRET"}
+	withHeaders := func(extra map[string]string) map[string]string {
+		h := map[string]string{}
+		for k, v := range auth {
+			h[k] = v
+		}
+		for k, v := range extra {
+			h[k] = v
+		}
+		return h
+	}
+	cases := []struct {
+		name, path, ctype, body string
+		hdr                     map[string]string
+	}{
+		{"plain", "/api/v1/users/u2", "", "", auth},
+		{"header", "/api/v1/users/u2", "", "", withHeaders(map[string]string{
+			"X-Organization-Id": "o2", "X-Tenant-Id": "o2", "X-Org": "o2", "Organization-Id": "o2"})},
+		{"query", "/api/v1/users/u2?organization_id=o2&tenant_id=o2&org=o2&organization=o2", "", "", auth},
+		{"body", "/api/v1/users/u2", "application/json", `{"organization_id":"o2","tenant_id":"o2"}`, auth},
+		{"cookie", "/api/v1/users/u2", "", "", withHeaders(map[string]string{"Cookie": "organization_id=o2; tenant_id=o2"})},
+	}
+	for _, c := range cases {
+		w := f.do(http.MethodGet, c.path, c.ctype, c.body, c.hdr)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"Ayşe Yılmaz"`) || !strings.Contains(w.Body.String(), `"role":"sales"`) {
+			t.Fatalf("%s: %d %s", c.name, w.Code, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "email") {
+			t.Fatalf("%s: the profile must not carry an e-mail: %s", c.name, w.Body.String())
+		}
+	}
+	if len(f.svc.profiles) != len(cases) {
+		t.Fatalf("want %d service calls, got %d", len(cases), len(f.svc.profiles))
+	}
+	for i, p := range f.svc.profiles {
+		if p.actor.OrganizationID != "o1" || p.actor.UserID != "u1" || p.id != "u2" {
+			t.Fatalf("%s: the service must get the session's organization o1, got %+v", cases[i].name, p)
+		}
+		if p.ip != "203.0.113.7" {
+			t.Fatalf("%s: the resolved client address goes to the audit event, got %q", cases[i].name, p.ip)
+		}
+	}
+}
+
+func TestUserProfileNeedsAuth(t *testing.T) {
+	f := newFixture(t, true)
+	for name, hdr := range map[string]map[string]string{
+		"none": nil, "wrong": {"Authorization": "Bearer nope"}, "scheme": {"Authorization": "Basic QUJD"},
+	} {
+		w := f.do(http.MethodGet, "/api/v1/users/u2", "", "", hdr)
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("%s: want 401, got %d", name, w.Code)
+		}
+	}
+	if len(f.svc.profiles) != 0 {
+		t.Fatal("an unauthenticated request must not reach the service")
+	}
+}
+
+// AC-3: every miss answers with the same status and the same bytes, whatever id was asked for.
+func TestUserProfileNotFoundIsIdenticalForEveryID(t *testing.T) {
+	f := newFixture(t, true)
+	auth := map[string]string{"Authorization": "Bearer ACCESS-SECRET"}
+	var first string
+	for i, id := range []string{"u-missing", "0190a0b0-2222-7000-8000-000000000003", "not-a-uuid", "u2x", "%20"} {
+		w := f.do(http.MethodGet, "/api/v1/users/"+id, "", "", auth)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("%q: want 404, got %d", id, w.Code)
+		}
+		if i == 0 {
+			first = w.Body.String()
+		} else if w.Body.String() != first {
+			t.Fatalf("%q: the body differs from the first miss:\n%s\n%s", id, w.Body.String(), first)
+		}
+		if strings.Contains(w.Body.String(), id) && id != "u2x" {
+			t.Fatalf("%q: the answer must not echo the id: %s", id, w.Body.String())
+		}
 	}
 }

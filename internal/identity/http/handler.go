@@ -21,6 +21,8 @@ type Service interface {
 	Login(ctx context.Context, in app.LoginInput) (app.LoginResult, error)
 	Refresh(ctx context.Context, refreshToken string) (app.TokenPair, app.SessionView, error)
 	Logout(ctx context.Context, accessToken, refreshToken string) error
+	// Profile reads a user of the actor's own organization; ErrNotFound for anything else.
+	Profile(ctx context.Context, actor app.SessionView, id, ip string) (app.Profile, error)
 	Authenticator
 }
 
@@ -76,6 +78,7 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/auth/refresh", noStore(http.HandlerFunc(h.refresh)))
 	mux.Handle("POST /api/v1/auth/logout", noStore(http.HandlerFunc(h.logout)))
 	mux.Handle("GET /api/v1/me", RequireAuth(h.Service, http.HandlerFunc(h.me)))
+	mux.Handle("GET /api/v1/users/{id}", RequireAuth(h.Service, http.HandlerFunc(h.userProfile)))
 }
 
 type userJSON struct {
@@ -219,6 +222,26 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 	u := userJSON{ID: v.UserID, Role: string(v.Role)}
 	u.Organization.ID = v.OrganizationID
 	writeJSON(w, http.StatusOK, u)
+}
+
+// userProfile serves the profile (name, role) of a user of the caller's own organization. The
+// organization is the one in the caller's session. Nothing the client sends (header, query, body)
+// is read to choose it, and a user of another organization answers exactly as a missing one.
+func (h *Handler) userProfile(w http.ResponseWriter, r *http.Request) {
+	v, _ := SessionFrom(r.Context())
+	p, err := h.Service.Profile(r.Context(), v, r.PathValue("id"), ClientIP(r, h.TrustedProxies))
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+			Role string `json:"role"`
+		}{p.ID, p.Name, string(p.Role)})
+	case errors.Is(err, app.ErrNotFound):
+		problem.Write(w, http.StatusNotFound, "not-found", "Not found", "", 0)
+	default:
+		h.internalError(w, r, err)
+	}
 }
 
 func isInvalid(err error) bool { return errors.Is(err, app.ErrTokenInvalid) }
