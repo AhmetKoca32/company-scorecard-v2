@@ -275,3 +275,55 @@ func TestIntegrationContextDoesNotLeakAcrossRequests(t *testing.T) {
 		t.Fatalf("tenant B after the panic saw %v", got)
 	}
 }
+
+// unprotected lists tables of the public schema that carry an organization column but have row-level
+// security off and are not on the allow-list.
+func unprotected(ctx context.Context, t *testing.T, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, allow []string) []string {
+	t.Helper()
+	rows, err := q.Query(ctx, `
+		select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+		where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity
+		  and exists (select 1 from information_schema.columns k
+		              where k.table_schema = 'public' and k.table_name = c.relname
+		                and k.column_name in ('organization_id', 'tenant_id'))
+		  and not (c.relname = any($1))
+		order by 1`, allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+// tenantAllowList is the reviewed list of tables that carry an organization column without row-level
+// security, each with its reason. A new table is not on it: it needs a policy, or a reviewed entry here.
+//   - sessions: names the tenant a request runs in, so it is read before any tenant is bound
+//   - event_log: append-only, written with and without a tenant, never read through the application
+var tenantAllowList = []string{"sessions", "event_log"}
+
+// Every table with an organization column is under row-level security or on the reviewed allow-list, so
+// a table added later cannot be forgotten without a test going red.
+func TestIntegrationEveryTenantTableIsProtected(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	if got := unprotected(ctx, t, w.admin, tenantAllowList); len(got) != 0 {
+		t.Fatalf("tables with an organization column and no row-level security: %v", got)
+	}
+	// the check itself sees a forgotten table
+	if _, err := w.admin.Exec(ctx, `create table forgotten (id int, organization_id uuid)`); err != nil {
+		t.Fatal(err)
+	}
+	if got := unprotected(ctx, t, w.admin, tenantAllowList); len(got) != 1 || got[0] != "forgotten" {
+		t.Fatalf("the check must flag a new unprotected table, got %v", got)
+	}
+}

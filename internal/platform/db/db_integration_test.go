@@ -4,10 +4,13 @@ package db_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/db"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/migrate"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/testsupport/pg"
+	"github.com/AhmetKoca32/company-scorecard-v2/migrations"
 )
 
 func tableCount(ctx context.Context, t *testing.T, url string) int {
@@ -46,5 +49,73 @@ func TestIntegrationEmptyDatabase(t *testing.T) {
 	second := pg.Start(t)
 	if n := tableCount(ctx, t, second.AdminURL); n != 0 {
 		t.Fatalf("second instance not empty: %d tables", n)
+	}
+}
+
+func open(t *testing.T, url string) *db.Pool {
+	t.Helper()
+	p, err := db.Open(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	return p
+}
+
+// TestIntegrationRuntimeRoleGuard: the guard passes the runtime role and refuses everything that could
+// step around row-level security: a superuser, the owner, a member of the owner (also a NOINHERIT
+// one, which only SET ROLE reaches), and a users table without row-level security or a policy.
+func TestIntegrationRuntimeRoleGuard(t *testing.T) {
+	ctx := t.Context()
+	inst := pg.Start(t)
+	ownerURL, runtimeURL := inst.NonSuperuserOwner(t)
+	owner := open(t, ownerURL)
+	if err := migrate.Up(ctx, owner.Pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	inst.AdminExec(t, `create role member_inherit login password 'x' in role scorecard_owner inherit`)
+	inst.AdminExec(t, `create role member_noinherit login password 'x' in role scorecard_owner noinherit`)
+	inst.AdminExec(t, `create role bypasser login password 'x' bypassrls`)
+
+	// the migrations ran as the non-superuser owner: the whole schema must work without superuser powers
+	check := func(name, url, want string) {
+		t.Helper()
+		err := db.CheckRuntimeRole(ctx, open(t, url))
+		switch {
+		case want == "" && err != nil:
+			t.Errorf("%s: want pass, got %v", name, err)
+		case want != "" && (err == nil || !strings.Contains(err.Error(), want)):
+			t.Errorf("%s: want an error containing %q, got %v", name, want, err)
+		}
+	}
+	check("runtime role", runtimeURL, "")
+	check("superuser (the container's owner)", inst.RoleURL(t, "scorecard", "scorecard", "scorecard_owned"), "superuser")
+	check("table owner", ownerURL, "owns the users table")
+	check("member of the owner", inst.RoleURL(t, "member_inherit", "x", "scorecard_owned"), "owns the users table")
+	check("NOINHERIT member of the owner", inst.RoleURL(t, "member_noinherit", "x", "scorecard_owned"), "owns the users table")
+	check("BYPASSRLS role", inst.RoleURL(t, "bypasser", "x", "scorecard_owned"), "BYPASSRLS")
+
+	if err := db.CheckAdminRole(ctx, owner); err != nil {
+		t.Errorf("the owner is the admin role: %v", err)
+	}
+	if err := db.CheckAdminRole(ctx, open(t, runtimeURL)); err == nil || !strings.Contains(err.Error(), "does not own the schema") {
+		t.Errorf("the runtime role must be refused as an admin role, got %v", err)
+	}
+
+	if _, err := owner.Exec(ctx, `drop policy users_tenant on users`); err != nil {
+		t.Fatal(err)
+	}
+	check("no policy", runtimeURL, "no row-level security policy")
+	if _, err := owner.Exec(ctx, `alter table users disable row level security`); err != nil {
+		t.Fatal(err)
+	}
+	check("row-level security off", runtimeURL, "row-level security is off")
+}
+
+func TestIntegrationRoleGuardBeforeMigrations(t *testing.T) {
+	inst := pg.Start(t)
+	err := db.CheckRuntimeRole(t.Context(), open(t, inst.URL))
+	if err == nil || !strings.Contains(err.Error(), "migrations not applied") {
+		t.Fatalf("want a clear error before the schema exists, got %v", err)
 	}
 }

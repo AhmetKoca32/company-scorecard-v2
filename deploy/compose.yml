@@ -6,10 +6,12 @@ services:
       POSTGRES_USER: scorecard
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-scorecard-dev}
       POSTGRES_DB: scorecard
+      SCORECARD_APP_PASSWORD: ${SCORECARD_APP_PASSWORD:-scorecard-app-dev}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U scorecard"]
       interval: 5s

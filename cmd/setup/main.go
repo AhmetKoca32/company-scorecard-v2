@@ -74,7 +74,7 @@ func main() {
 
 // open connects, applies migrations and builds the production Env.
 func open(ctx context.Context) (Env, func(), error) {
-	cfg, err := config.Load(os.LookupEnv)
+	adminURL, err := config.LoadAdmin(os.LookupEnv)
 	if err != nil {
 		return Env{}, nil, err
 	}
@@ -82,11 +82,17 @@ func open(ctx context.Context) (Env, func(), error) {
 	if err != nil {
 		return Env{}, nil, err
 	}
-	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	pool, err := db.Open(ctx, adminURL)
 	if err != nil {
 		return Env{}, nil, err
 	}
 	if err := migrate.Up(ctx, pool.Pool, migrations.FS); err != nil {
+		pool.Close()
+		return Env{}, nil, err
+	}
+	// The setup tool writes users and disables them with the owner's privileges. As the runtime role
+	// it would change nothing and say so late, so a pool that is not the owner's is refused here.
+	if err := db.CheckAdminRole(ctx, pool); err != nil {
 		pool.Close()
 		return Env{}, nil, err
 	}
