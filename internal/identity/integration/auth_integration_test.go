@@ -99,11 +99,14 @@ func start(t *testing.T) *stack {
 		_ = sink.Close(ctx)
 	})
 	seed := infra.NewPostgres(admin, infra.IDs{}, dg)
-	svc := app.NewService(app.Deps{
+	svc, err := app.NewService(app.Deps{
 		Users: store, Throttle: store, Sessions: store,
 		Events: infra.NewAuditLog(eventlog.NewWriter(pool.Pool), dg, clk), Audit: sink,
 		Hasher: hasher, Tokens: infra.Tokens{}, Norm: infra.EmailNormalizer{}, Clock: clk, IDs: infra.IDs{}, Log: logger,
 	}, app.Settings{MaxFailures: 5, LockFor: 15 * time.Minute, AccessTTL: 15 * time.Minute, RefreshTTL: 7 * 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := idhttp.New(idhttp.Options{Service: svc, Limiter: ratelimit.New(clk, 1000, time.Minute, 100), Now: clk.Now, Log: logger})
 	mux := http.NewServeMux()
 	h.Routes(mux)

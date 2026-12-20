@@ -21,6 +21,7 @@ var (
 	ErrBadCredential = errors.New("identity: bad credentials")
 	ErrLocked        = errors.New("identity: account temporarily locked")
 	ErrInvalidInput  = errors.New("identity: invalid input")
+	ErrAuditRequired = errors.New("identity: audit sink is required")
 )
 
 // Clock is the time source.

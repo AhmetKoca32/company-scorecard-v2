@@ -26,7 +26,8 @@ type AuditSink struct {
 
 	q       chan app.Event
 	done    chan struct{}
-	stopped atomic.Bool
+	mu      sync.RWMutex // Enqueue holds it shared, Close exclusive: no send can start once Close has set stopped
+	stopped bool
 	wg      sync.WaitGroup
 
 	dropped    atomic.Uint64
@@ -51,13 +52,17 @@ func NewAuditSink(log app.EventLog, size int, timeout time.Duration, clk clock.C
 
 // Enqueue never blocks and never panics, also after Close. A full queue or a closed sink drops the event.
 func (s *AuditSink) Enqueue(e app.Event) {
-	if s.stopped.Load() {
+	s.mu.RLock()
+	if s.stopped {
+		s.mu.RUnlock()
 		s.drop()
 		return
 	}
 	select {
 	case s.q <- e:
+		s.mu.RUnlock()
 	default:
+		s.mu.RUnlock()
 		s.drop()
 	}
 }
@@ -106,9 +111,13 @@ func (s *AuditSink) write(e app.Event) {
 // Close stops taking events, writes what is queued and waits for the worker, until ctx ends. The queue
 // channel is never closed, so an Enqueue running during shutdown cannot panic.
 func (s *AuditSink) Close(ctx context.Context) error {
-	if s.stopped.Swap(true) {
+	s.mu.Lock() // waits for sends in flight; after this every Enqueue is a counted drop, so the worker's final drain sees all that was queued
+	if s.stopped {
+		s.mu.Unlock()
 		return nil
 	}
+	s.stopped = true
+	s.mu.Unlock()
 	close(s.done)
 	finished := make(chan struct{})
 	go func() { s.wg.Wait(); close(finished) }()

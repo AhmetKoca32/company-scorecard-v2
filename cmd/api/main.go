@@ -95,11 +95,14 @@ func run() error {
 			slog.Error("audit sink did not drain", "err", err, "dropped", audit.Dropped())
 		}
 	}()
-	svc := app.NewService(app.Deps{
+	svc, err := app.NewService(app.Deps{
 		Users: store, Throttle: store, Sessions: store,
 		Events: events, Audit: audit,
 		Hasher: hasher, Tokens: infra.Tokens{}, Norm: infra.EmailNormalizer{}, Clock: clk, IDs: infra.IDs{},
 	}, app.Settings{MaxFailures: auth.MaxFailures, LockFor: auth.LockDuration, AccessTTL: auth.AccessTTL, RefreshTTL: auth.RefreshTTL})
+	if err != nil {
+		return err // a missing audit sink stops the start: no silent loss of cross-tenant events
+	}
 	identity := idhttp.New(idhttp.Options{
 		Service: svc, Limiter: ratelimit.New(clk, auth.LoginRatePerMinute, time.Minute, limiterKeys),
 		TrustedProxies: auth.TrustedProxies, CookieSecure: auth.CookieSecure, Now: clk.Now,

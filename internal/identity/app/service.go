@@ -34,7 +34,7 @@ type Deps struct {
 	Throttle ThrottleStore
 	Sessions SessionStore
 	Events   EventLog
-	Audit    AuditSink // events that must not slow a response (profile reads); required where Profile is served
+	Audit    AuditSink // events that must not slow a response (profile reads); required, NewService refuses a nil sink
 	Hasher   Hasher
 	Tokens   Tokens
 	Norm     EmailNormalizer
@@ -49,12 +49,16 @@ type Service struct {
 	cfg Settings
 }
 
-// NewService builds a Service.
-func NewService(d Deps, cfg Settings) *Service {
+// NewService builds a Service. It refuses a missing audit sink (ErrAuditRequired): without one the
+// cross-tenant event (spec 0003, AC-8) would be lost without a trace, so the wiring must fail at start.
+func NewService(d Deps, cfg Settings) (*Service, error) {
+	if d.Audit == nil {
+		return nil, ErrAuditRequired
+	}
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	return &Service{Deps: d, cfg: cfg}
+	return &Service{Deps: d, cfg: cfg}, nil
 }
 
 // LockedError reports a lock in force; it matches ErrLocked.

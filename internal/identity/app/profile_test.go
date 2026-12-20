@@ -97,12 +97,15 @@ func TestSinkFailureStillAnswers404(t *testing.T) {
 	if len(r.sink.list) != 0 {
 		t.Fatal("no event when the check failed")
 	}
+}
 
-	r2 := newRig(t)
-	actor = r2.profileFixture()
-	r2.svc = app.NewService(app.Deps{Users: r2.users, Throttle: r2.throttle, Sessions: r2.sessions, Events: r2.events}, app.Settings{}) // no sink wired
-	if _, err := r2.svc.Profile(r2.t(), actor, foreign, clientIP); !errors.Is(err, app.ErrNotFound) {
-		t.Fatalf("a missing sink must not change the answer, got %v", err)
+// The audit event is the only trace of a cross-tenant attempt, so a service without a sink must not
+// exist: the wiring fails at start instead of losing events quietly (review 0003 round 1, M-1).
+func TestNewServiceRefusesMissingAuditSink(t *testing.T) {
+	r := newRig(t)
+	svc, err := app.NewService(app.Deps{Users: r.users, Throttle: r.throttle, Sessions: r.sessions, Events: r.events}, app.Settings{})
+	if !errors.Is(err, app.ErrAuditRequired) || svc != nil {
+		t.Fatalf("a nil sink must be refused with ErrAuditRequired, got %v, %v", svc, err)
 	}
 }
 

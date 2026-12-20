@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -116,4 +117,39 @@ func TestAuditSinkCloseDrainsAndHonoursItsContext(t *testing.T) {
 		t.Fatalf("want the context's error while the worker is held, got %v", err)
 	}
 	close(held.release)
+}
+
+// countLog is an EventLog that only counts, so many events can pass through quickly.
+type countLog struct{ n atomic.Int64 }
+
+func (l *countLog) Record(context.Context, app.Event) error { l.n.Add(1); return nil }
+
+// Enqueue racing with Close: every event is either written or counted as dropped, none stays in the
+// queue unseen (review 0003 round 1, L-1). Repeated so the interleaving shows up under -race.
+func TestAuditSinkEveryEventIsWrittenOrCounted(t *testing.T) {
+	for round := 0; round < 200; round++ {
+		l := &countLog{}
+		s := infra.NewAuditSink(l, 64, time.Second, clock.NewFake(time.Unix(0, 0)), quiet())
+		const senders, each = 8, 50
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for i := 0; i < senders; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				for j := 0; j < each; j++ {
+					s.Enqueue(app.Event{Kind: "race"})
+				}
+			}()
+		}
+		close(start)
+		if err := s.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		wg.Wait()
+		if got := l.n.Load() + int64(s.Dropped()); got != senders*each {
+			t.Fatalf("round %d: written+dropped = %d, want %d (an event was neither written nor counted)", round, got, senders*each)
+		}
+	}
 }

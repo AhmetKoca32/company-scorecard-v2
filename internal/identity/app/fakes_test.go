@@ -278,10 +278,14 @@ func newRig(t *testing.T) *rig {
 		clock: clock.NewFake(epoch), hasher: &fakeHasher{}, users: &fakeUsers{byEmail: map[string]domain.User{}, profiles: map[string]domain.Profile{}, foreign: map[string]bool{}}, sink: &fakeSink{},
 		throttle: &fakeThrottle{rows: map[string]*throttleRow{}}, events: &fakeEvents{}, sessions: newFakeSessions(),
 	}
-	r.svc = app.NewService(app.Deps{Users: r.users, Throttle: r.throttle, Sessions: r.sessions, Events: r.events, Audit: r.sink,
+	var err error
+	r.svc, err = app.NewService(app.Deps{Users: r.users, Throttle: r.throttle, Sessions: r.sessions, Events: r.events, Audit: r.sink,
 		Hasher: r.hasher, Tokens: &fakeTokens{}, Norm: fakeNorm{}, Clock: r.clock, IDs: &fakeIDs{},
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))},
 		app.Settings{MaxFailures: 5, LockFor: 15 * time.Minute, AccessTTL: 15 * time.Minute, RefreshTTL: 7 * 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return r
 }
 

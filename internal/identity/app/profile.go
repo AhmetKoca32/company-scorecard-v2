@@ -41,9 +41,5 @@ func (s *Service) Profile(ctx context.Context, actor SessionView, id, ip string)
 }
 
 func (s *Service) audit(ctx context.Context, e Event) {
-	if s.Audit == nil {
-		s.Log.ErrorContext(ctx, "audit sink missing: event not recorded", "kind", e.Kind)
-		return
-	}
 	s.Audit.Enqueue(e)
 }
