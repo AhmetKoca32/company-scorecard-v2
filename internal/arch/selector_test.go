@@ -135,7 +135,7 @@ func TestSelectorGuardFixture(t *testing.T) {
 // listed runs `go test -list` and returns "pkg:Name" entries.
 func listed(t *testing.T, root string, args ...string) map[string]bool {
 	t.Helper()
-	cmd := exec.Command("go", append([]string{"test", "-count=1"}, args...)...)
+	cmd := exec.CommandContext(t.Context(), "go", append([]string{"test", "-count=1"}, args...)...)
 	cmd.Dir = root
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
