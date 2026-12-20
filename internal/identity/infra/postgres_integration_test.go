@@ -299,3 +299,54 @@ func TestIntegrationDisableCutsOpenSessions(t *testing.T) {
 		t.Fatalf("unknown e-mail: %v", err)
 	}
 }
+
+// TestIntegrationRotateSeesAConcurrentRotation is the deterministic proof of the row lock behind the
+// refresh race (AC-7). Another transaction has already used the token but not yet committed. With
+// `for update` Rotate waits for it and then finds the token used: reuse, the session is revoked.
+// Without the lock Rotate would read the old state, wait only at its own UPDATE, and then win a
+// second time: two winners for one token.
+func TestIntegrationRotateSeesAConcurrentRotation(t *testing.T) {
+	e := setup(t)
+	var tk infra.Tokens
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	sid, _, refresh := newSession(t, e, tk, now)
+	_, nad, _ := tk.New()
+	_, nrd, _ := tk.New()
+	req := app.RotateRequest{OldRefreshDigest: tk.Digest(refresh), NewAccessDigest: nad, NewAccessExpires: now.Add(time.Minute),
+		NewRefreshDigest: nrd, NewRefreshExpiry: now.Add(time.Hour), Now: now}
+
+	other, err := e.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Rollback(context.Background()) }()
+	if _, err := other.Exec(t.Context(), `update refresh_tokens set used_at = $2 where hash = $1`, req.OldRefreshDigest, now); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.st.Rotate(t.Context(), req)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("Rotate returned (%v) while another rotation of the same token was in flight", err)
+	case <-time.After(750 * time.Millisecond):
+	}
+	if err := other.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, app.ErrTokenReused) {
+			t.Fatalf("the second rotation must see the token as used and fail as reuse, got %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Rotate did not finish after the other transaction committed")
+	}
+	var revoked bool
+	if err := e.pool.QueryRow(t.Context(), `select revoked_at is not null from sessions where id = $1`, sid).Scan(&revoked); err != nil || !revoked {
+		t.Fatalf("reuse must revoke the session (%v, %v)", revoked, err)
+	}
+}

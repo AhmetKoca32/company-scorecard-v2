@@ -5,9 +5,14 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -28,7 +33,26 @@ import (
 
 const password = "correct horse battery"
 
+// syncBuf is a log sink that tests read while handlers may still be writing.
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuf) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
 type stack struct {
+	logs  *syncBuf
 	srv   *httptest.Server
 	store *infra.Postgres
 	pool  *db.Pool
@@ -46,6 +70,11 @@ func start(t *testing.T) *stack {
 	if err := migrate.Up(ctx, pool.Pool, migrations.FS); err != nil {
 		t.Fatal(err)
 	}
+	logs := &syncBuf{}
+	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	prev := slog.Default()
+	slog.SetDefault(logger) // code that logs through the default logger is captured too
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	hasher, err := infra.NewArgon2(infra.Argon2Params{MemoryKiB: 8, Time: 1, Threads: 1}, 4)
 	if err != nil {
 		t.Fatal(err)
@@ -56,9 +85,9 @@ func start(t *testing.T) *stack {
 	svc := app.NewService(app.Deps{
 		Users: store, Throttle: store, Sessions: store,
 		Events: infra.NewAuditLog(eventlog.NewWriter(pool.Pool), dg, clk),
-		Hasher: hasher, Tokens: infra.Tokens{}, Norm: infra.EmailNormalizer{}, Clock: clk, IDs: infra.IDs{},
+		Hasher: hasher, Tokens: infra.Tokens{}, Norm: infra.EmailNormalizer{}, Clock: clk, IDs: infra.IDs{}, Log: logger,
 	}, app.Settings{MaxFailures: 5, LockFor: 15 * time.Minute, AccessTTL: 15 * time.Minute, RefreshTTL: 7 * 24 * time.Hour})
-	h := idhttp.New(idhttp.Options{Service: svc, Limiter: ratelimit.New(clk, 1000, time.Minute, 100), Now: clk.Now})
+	h := idhttp.New(idhttp.Options{Service: svc, Limiter: ratelimit.New(clk, 1000, time.Minute, 100), Now: clk.Now, Log: logger})
 	mux := http.NewServeMux()
 	h.Routes(mux)
 	srv := httptest.NewServer(mux)
@@ -78,7 +107,7 @@ func start(t *testing.T) *stack {
 			t.Fatal(err)
 		}
 	}
-	return &stack{srv: srv, store: store, pool: pool, org: org}
+	return &stack{logs: logs, srv: srv, store: store, pool: pool, org: org}
 }
 
 type session struct {
@@ -241,5 +270,129 @@ func TestIntegrationAuditLogHoldsDigestNotEmail(t *testing.T) {
 	}
 	if err := s.pool.QueryRow(t.Context(), `SELECT count(*) FROM event_log e WHERE e::text ILIKE '%owner@example.com%' OR e::text ILIKE '%wrong password%'`).Scan(&leaks); err != nil || leaks != 0 {
 		t.Fatalf("event_log must not hold the e-mail or password, leaks=%d (%v)", leaks, err)
+	}
+}
+
+const hmacKey = "0123456789abcdef0123456789abcdef" // the key start() gives the digester
+
+func (s *stack) attempt(t *testing.T, email, pw string) int {
+	t.Helper()
+	resp, _ := s.do(t, http.MethodPost, "/api/v1/auth/login", "", map[string]string{"email": email, "password": pw}, nil)
+	return resp.StatusCode
+}
+
+func (s *stack) subjects(t *testing.T, kind string) []string {
+	t.Helper()
+	rows, err := s.pool.Query(t.Context(), `select subject from event_log where kind = $1 order by occurred_at, id`, kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var sub string
+		if err := rows.Scan(&sub); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, sub)
+	}
+	return out
+}
+
+// TestIntegrationLockHoldsAcrossEmailCaseVariants: five failures with the address spelled in different
+// cases lock the one account, and the lock answers 423 for every spelling (AC-2, AC-4).
+func TestIntegrationLockHoldsAcrossEmailCaseVariants(t *testing.T) {
+	s := start(t)
+	for _, v := range []string{"OWNER@example.com", "Owner@Example.com", "owner@EXAMPLE.COM", "oWnEr@example.com", "owner@example.com"} {
+		if got := s.attempt(t, v, "wrong password!!"); got != http.StatusUnauthorized && got != http.StatusLocked {
+			t.Fatalf("%s: %d", v, got)
+		}
+	}
+	for _, v := range []string{"owner@example.com", "OWNER@EXAMPLE.COM"} {
+		if got := s.attempt(t, v, password); got != http.StatusLocked {
+			t.Fatalf("%s must be locked even with the right password, got %d", v, got)
+		}
+	}
+}
+
+// TestIntegrationEventSubjectIsAKeyedDigest pins AC-10's positive half: the subject is the first 16
+// bytes of HMAC-SHA256(key, normalized e-mail) in hex, equal for case variants and different for
+// another address; unknown addresses are recorded too.
+func TestIntegrationEventSubjectIsAKeyedDigest(t *testing.T) {
+	s := start(t)
+	s.attempt(t, "Owner@Example.com", "wrong password!!")
+	s.attempt(t, "OWNER@example.com", "wrong password!!")
+	s.attempt(t, "ghost@example.com", "wrong password!!")
+
+	m := hmac.New(sha256.New, []byte(hmacKey))
+	m.Write([]byte("owner@example.com"))
+	owner := hex.EncodeToString(m.Sum(nil)[:16])
+	m = hmac.New(sha256.New, []byte(hmacKey))
+	m.Write([]byte("ghost@example.com"))
+	ghost := hex.EncodeToString(m.Sum(nil)[:16])
+
+	got := s.subjects(t, "login_failed")
+	if len(got) != 3 || got[0] != owner || got[1] != owner || got[2] != ghost {
+		t.Fatalf("subjects = %v, want [%s %s %s]", got, owner, owner, ghost)
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(got[0]) || owner == ghost {
+		t.Fatalf("subject form or separation wrong: %v", got)
+	}
+}
+
+// TestIntegrationTokensAreStoredAsDigests: the database holds SHA-256 digests, never the token
+// itself (ADR 0003): a database leak must not hand out sessions.
+func TestIntegrationTokensAreStoredAsDigests(t *testing.T) {
+	s := start(t)
+	ss, cookie := s.login(t, "owner@example.com")
+	var access, refresh []byte
+	if err := s.pool.QueryRow(t.Context(), `select access_hash from sessions`).Scan(&access); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.pool.QueryRow(t.Context(), `select hash from refresh_tokens`).Scan(&refresh); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		stored []byte
+		token  string
+	}{"access": {access, ss.AccessToken}, "refresh": {refresh, cookie.Value}} {
+		want := sha256.Sum256([]byte(c.token))
+		if !bytes.Equal(c.stored, want[:]) {
+			t.Errorf("%s token: stored value is not its SHA-256", name)
+		}
+		if bytes.Contains(c.stored, []byte(c.token)) {
+			t.Errorf("%s token stored in the clear", name)
+		}
+	}
+}
+
+// TestIntegrationLogsHoldNoSecrets drives the whole stack (login, failure, lock, refresh, logout)
+// with every logger captured and finds no password, token or plain e-mail in the output (AC-9).
+func TestIntegrationLogsHoldNoSecrets(t *testing.T) {
+	s := start(t)
+	ss, cookie := s.login(t, "owner@example.com")
+	resp, body := s.do(t, http.MethodPost, "/api/v1/auth/refresh", "", struct{}{}, cookie)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("refresh: %d %s", resp.StatusCode, body)
+	}
+	var again session
+	_ = json.Unmarshal(body, &again)
+	newCookie := refreshCookie(resp)
+	s.do(t, http.MethodPost, "/api/v1/auth/refresh", "", struct{}{}, cookie) // reuse: logs the revocation
+	s.do(t, http.MethodPost, "/api/v1/auth/logout", again.AccessToken, struct{}{}, newCookie)
+	for i := 0; i < 6; i++ { // failures and a lock
+		s.attempt(t, "viewer@example.com", "wrong password!!")
+	}
+	s.do(t, http.MethodGet, "/api/v1/me", ss.AccessToken, nil, nil)
+
+	logs := s.logs.String()
+	for name, secret := range map[string]string{
+		"password": password, "wrong password": "wrong password!!", "access token": ss.AccessToken,
+		"second access token": again.AccessToken, "refresh token": cookie.Value, "rotated refresh token": newCookie.Value,
+		"plain e-mail": "viewer@example.com", "owner e-mail": "owner@example.com",
+	} {
+		if secret != "" && strings.Contains(logs, secret) {
+			t.Errorf("the log output contains the %s", name)
+		}
 	}
 }

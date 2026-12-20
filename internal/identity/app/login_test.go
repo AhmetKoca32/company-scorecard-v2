@@ -238,3 +238,45 @@ func TestTimedOutLoginIsNotCounted(t *testing.T) {
 		t.Fatalf("want %d counted failures, got %d", failuresBefore+1, got)
 	}
 }
+
+// TestSuccessfulLoginResetsTheFailureCounter pins AC-4's "a successful login resets the counter":
+// without the reset, the first failure after a success would already be the fifth and lock.
+func TestSuccessfulLoginResetsTheFailureCounter(t *testing.T) {
+	r := newRig(t)
+	r.addUser("a@example.com", "right-password-1", domain.RoleOwner, false)
+	for i := 0; i < 4; i++ {
+		_, _ = login(r, "a@example.com", "wrong-password-1")
+	}
+	if _, err := login(r, "a@example.com", "right-password-1"); err != nil {
+		t.Fatal(err)
+	}
+	if r.throttle.resets != 1 {
+		t.Fatalf("a success must reset the counter once, got %d resets", r.throttle.resets)
+	}
+	for i := 1; i <= 4; i++ {
+		if _, err := login(r, "a@example.com", "wrong-password-1"); !errors.Is(err, app.ErrBadCredential) {
+			t.Fatalf("failure %d after the success must be a plain bad credential, got %v", i, err)
+		}
+	}
+}
+
+// TestLockCounterIsSharedAcrossEmailCaseVariants: the lock key is the normalized e-mail, so changing
+// the case of the address between attempts cannot dodge the lock.
+func TestLockCounterIsSharedAcrossEmailCaseVariants(t *testing.T) {
+	r := newRig(t)
+	r.addUser("a@example.com", "right-password-1", domain.RoleOwner, false)
+	variants := []string{"A@example.com", "a@EXAMPLE.com", "A@EXAMPLE.COM", "A@Example.COM", "a@example.com"}
+	var err error
+	for _, v := range variants {
+		_, err = login(r, v, "wrong-password-1")
+	}
+	if !isLocked(err) {
+		t.Fatalf("five failures spread over case variants must lock, got %v", err)
+	}
+	if _, err := login(r, "a@example.com", "right-password-1"); !isLocked(err) {
+		t.Fatalf("the lock holds for every spelling, got %v", err)
+	}
+	if len(r.throttle.rows) != 1 {
+		t.Fatalf("one counter row expected, got %d", len(r.throttle.rows))
+	}
+}

@@ -23,6 +23,10 @@ func TestValidateEmail(t *testing.T) {
 		{"Ali <ali@example.com>", false},
 		{"ali@example.com\n", false},
 		{"@example.com", false},
+		{"a@b@c.com", false},   // two at-signs
+		{"a,b@x.com", false},   // a list, not an address
+		{"a(c)@x.com", false},  // a comment is not part of the local part
+		{`"a b"@x.com`, false}, // quoted spaces are refused with the plain space
 	}
 	for _, c := range cases {
 		err := ValidateEmail(c.in)
