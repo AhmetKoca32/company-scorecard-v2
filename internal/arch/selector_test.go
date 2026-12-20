@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -28,15 +29,27 @@ func testFuncs(path string, src any) (names []string, tagged bool, err error) {
 			break
 		}
 		for _, c := range cg.List {
-			if strings.HasPrefix(c.Text, "//go:build") && strings.Contains(c.Text, "integration") {
-				tagged = true
+			if !constraint.IsGoBuild(c.Text) {
+				continue
 			}
+			expr, perr := constraint.Parse(c.Text)
+			if perr != nil {
+				return nil, false, perr
+			}
+			// tagged means: the file is compiled only with the integration tag
+			// (satisfied with it, not without it); `!integration` is not tagged.
+			with := expr.Eval(func(tag string) bool { return tag == "integration" })
+			without := expr.Eval(func(string) bool { return false })
+			tagged = with && !without
 		}
 	}
 	for _, d := range f.Decls {
 		fn, ok := d.(*ast.FuncDecl)
 		if !ok || fn.Recv != nil {
 			continue
+		}
+		if fn.Name.Name == "TestMain" {
+			continue // a hook, not a test: `go test -list` never shows it
 		}
 		for _, pre := range []string{"Test", "Fuzz", "Example"} {
 			if rest, ok := strings.CutPrefix(fn.Name.Name, pre); ok && (rest == "" || rest[0] < 'a' || rest[0] > 'z') {
@@ -118,6 +131,9 @@ func TestSelectorGuardFixture(t *testing.T) {
 		{"tagged wrong name", "//go:build integration\n\npackage x\nimport \"testing\"\nfunc TestWrong(t *testing.T) {}\n", 1},
 		{"tagged wrong fuzz", "//go:build integration\n\npackage x\nimport \"testing\"\nfunc FuzzIt(f *testing.F) {}\n", 1},
 		{"untagged integration name", "package x\nimport \"testing\"\nfunc TestIntegrationX(t *testing.T) {}\n", 1},
+		{"not-integration tag is untagged", "//go:build !integration\n\npackage x\nimport \"testing\"\nfunc TestIntegrationX(t *testing.T) {}\n", 1},
+		{"other tag containing the word is untagged", "//go:build integration_foo\n\npackage x\nimport \"testing\"\nfunc TestPlain(t *testing.T) {}\n", 0},
+		{"TestMain is a hook", "//go:build integration\n\npackage x\nimport \"testing\"\nfunc TestMain(m *testing.M) {}\nfunc TestIntegrationX(t *testing.T) {}\n", 0},
 		{"tagged ok", "//go:build integration\n\npackage x\nimport \"testing\"\nfunc TestIntegrationX(t *testing.T) {}\nfunc helper() {}\n", 0},
 		{"untagged ok", "package x\nimport \"testing\"\nfunc TestPlain(t *testing.T) {}\nfunc Testing() {}\n", 0},
 	}
