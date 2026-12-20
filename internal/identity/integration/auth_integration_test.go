@@ -261,6 +261,29 @@ func TestIntegrationLogoutImmediate(t *testing.T) {
 	}
 }
 
+// An access token lives 15 minutes; after that the browser can only log out with the refresh
+// cookie. This is the one logout path TestIntegrationLogoutImmediate does not reach (it sends a
+// bearer token, so the session is revoked through the access digest).
+func TestIntegrationLogoutWithRefreshCookieOnly(t *testing.T) {
+	s := start(t)
+	a, ac := s.login(t, "owner@example.com")
+	b, _ := s.login(t, "owner@example.com") // a second session must survive
+
+	resp, _ := s.do(t, http.MethodPost, "/api/v1/auth/logout", "", struct{}{}, ac) // no Authorization header
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("cookie-only logout: %d", resp.StatusCode)
+	}
+	if r, _ := s.do(t, http.MethodPost, "/api/v1/auth/refresh", "", struct{}{}, ac); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("the refresh token must die at once, got %d", r.StatusCode)
+	}
+	if r, _ := s.do(t, http.MethodGet, "/api/v1/me", a.AccessToken, nil, nil); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("the session's access token must die with it, got %d", r.StatusCode)
+	}
+	if r, _ := s.do(t, http.MethodGet, "/api/v1/me", b.AccessToken, nil, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("another session must stay valid, got %d", r.StatusCode)
+	}
+}
+
 func TestIntegrationAuditLogHoldsDigestNotEmail(t *testing.T) {
 	s := start(t)
 	s.do(t, http.MethodPost, "/api/v1/auth/login", "", map[string]string{"email": "owner@example.com", "password": "wrong password!!"}, nil)
