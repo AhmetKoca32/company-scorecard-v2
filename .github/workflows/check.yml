@@ -16,8 +16,8 @@ jobs:
       # (engines), tool versions pinned here and in docs/conventions.md (keep them equal).
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-          check-latest: true   # newest patch of the go.mod minor: stdlib fixes (govulncheck)
+          go-version: '1.26'   # the go.mod minor; go.mod's exact 1.26.0 would pin an unpatched stdlib
+          check-latest: true   # newest 1.26.x patch: stdlib fixes (govulncheck)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -44,8 +44,8 @@ jobs:
       # (engines), tool versions pinned here and in docs/conventions.md (keep them equal).
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-          check-latest: true   # newest patch of the go.mod minor: stdlib fixes (govulncheck)
+          go-version: '1.26'   # the go.mod minor; go.mod's exact 1.26.0 would pin an unpatched stdlib
+          check-latest: true   # newest 1.26.x patch: stdlib fixes (govulncheck)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
