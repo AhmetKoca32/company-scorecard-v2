@@ -1,7 +1,7 @@
 # Domain
 
 > Business, insanlar ve ajanlar arasındaki ortak dil. Bir terim burada yoksa yapay zekâ kendi anlamını uydurur.
-> Kaynak: `sirket-karnesi-domain-brief-v2.pdf` (Alan Tanım Dokümanı v2.0, Aralık 2026). Bu dosya ile PDF
+> Kaynak: `docs/domain-brief-v2.pdf` (Alan Tanım Dokümanı v2.0, Aralık 2026). Bu dosya ile PDF
 > çelişirse dur ve recovery ramp'ini kullan; sessizce birini seçme (AGENTS.md kural 8).
 
 ## Ürün
