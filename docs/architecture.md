@@ -9,7 +9,7 @@ Backend dikey modüllere ayrılır; her modül kendi içinde `domain / app / inf
 Redis yalnızca karne önbelleği içindir. Neden modüler monolit: ekip tek kişi, ürün tek dağıtım birimi yeter;
 sınırlar yine de modül düzeyinde zorlanır, böylece ileride ayrılabilir.
 
-**Stack:** Go 1.24 (`net/http` + `chi`) · PostgreSQL 16 (`pgx` + `sqlc`) · Redis 7 · React 18 + TypeScript + Vite ·
+**Stack:** Go 1.26+ (`net/http` + `chi`; iskelette yalnız `net/http` — `chi` yönlendirmeli ilk uçla, 0002, gelir) · PostgreSQL 16 (`pgx` + `sqlc`) · Redis 7 · React 18 + TypeScript + Vite ·
 OpenTelemetry + Grafana · k6 · Docker Compose (yerel ve test altyapısı).
 
 ## Modules / components and ownership
