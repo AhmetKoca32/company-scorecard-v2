@@ -24,6 +24,8 @@ var now = time.Date(2026, 3, 1, 14, 0, 0, 0, time.UTC)
 type stub struct {
 	mu        sync.Mutex
 	loginErr  error
+	loginHang bool // Login waits for its context, as a request queued behind busy hash slots does
+	loginDL   bool
 	logins    int
 	refreshes int
 	authErr   error
@@ -31,10 +33,19 @@ type stub struct {
 	logoutRef string
 }
 
-func (s *stub) Login(_ context.Context, in app.LoginInput) (app.LoginResult, error) {
+func (s *stub) Login(ctx context.Context, in app.LoginInput) (app.LoginResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.logins++
+	if s.loginHang {
+		_, s.loginDL = ctx.Deadline()
+		select {
+		case <-ctx.Done():
+			return app.LoginResult{}, ctx.Err()
+		case <-time.After(2 * time.Second): // a missing deadline fails the test instead of hanging it
+			return app.LoginResult{}, errors.New("no deadline reached the service")
+		}
+	}
 	if s.loginErr != nil {
 		return app.LoginResult{}, s.loginErr
 	}
@@ -305,5 +316,28 @@ func TestNoSecretsInLogs(t *testing.T) {
 		if strings.Contains(f.log.String(), secret) {
 			t.Fatalf("log output contains %q:\n%s", secret, f.log.String())
 		}
+	}
+}
+
+// TestLoginHasADeadline: a login that would wait for a free hash slot is cut off with 503, not held
+// until the client gives up (review M-1).
+func TestLoginHasADeadline(t *testing.T) {
+	f := &fixture{svc: &stub{loginHang: true}, clk: clock.NewFake(now), log: &bytes.Buffer{}}
+	hd := New(Options{Service: f.svc, Limiter: ratelimit.New(f.clk, 10, time.Minute, 100), LoginTimeout: 30 * time.Millisecond,
+		Now: f.clk.Now, Log: slog.New(slog.NewTextHandler(f.log, nil))})
+	mux := http.NewServeMux()
+	hd.Routes(mux)
+	f.h = mux
+
+	start := time.Now()
+	w := f.do(http.MethodPost, "/api/v1/auth/login", "application/json", `{"email":"a@example.com","password":"a-long-enough-pass"}`, nil)
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("want 503 with Retry-After, got %d %v", w.Code, w.Header())
+	}
+	if !f.svc.loginDL {
+		t.Fatal("the service must receive a context with a deadline")
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("the request was not cut off in time: %v", time.Since(start))
 	}
 }

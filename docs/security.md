@@ -16,7 +16,8 @@
 ## AuthN / AuthZ
 - **Kimlik:** e-posta + parola (**Argon2id**) ve Google/Microsoft girişi (OIDC). Kurumsal SSO v2'dir.
 - **Oturum:** opak belirteçler ([ADR 0003](decisions/0003-opaque-session-tokens.md)): erişim 15 dk, dönen yenileme 7 gün; veritabanında yalnızca
-  SHA-256 özeti. Yenileme `HttpOnly; SameSite=Strict` çerezinde, erişim belirteci bellekte; yeniden kullanılan yenileme belirteci oturumu iptal eder.
+  SHA-256 özeti. Yenileme `HttpOnly; SameSite=Strict` çerezinde, erişim belirteci bellekte; yeniden kullanılan yenileme belirteci oturumu iptal eder; kullanıcı devre dışı bırakılınca oturumları aynı işlemde iptal edilir.
+  Dinleyicide okuma/yazma/boşta zaman aşımları vardır (`server.NewHTTP`); giriş isteği 3 sn bağlam tavanıyla çalışır, Argon2 yuvası bulunamazsa 503.
   Login'de e-posta başına 5 başarısızlıkta 15 dk kilit (bilinmeyen e-posta da aynı davranır, kilit uzatılmaz), IP başına dakikada 10 deneme (429).
 - **Yetki:** varsayılan reddet (default-deny). RBAC matrisi (sahip / satış / finans / görüntüleyici) application pipeline'ında
   zorunlu; her hücre testlidir. Satış yalnızca kendi tekliflerini yazar.
