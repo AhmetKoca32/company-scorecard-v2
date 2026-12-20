@@ -11,6 +11,15 @@
 Testler kodun yanında (`*_test.go`; önyüzde `*.test.tsx`). Entegrasyon testleri `//go:build integration` etiketli
 dosyalarda ve `TestIntegration…` adlı fonksiyonlardadır (hız bölmesi: Two speeds).
 
+**Seçiciler (`scripts/check.conf`):** hızlı adım `go test ./...` (etiketsiz); yalnız-full adım
+`go test -tags integration -run '^TestIntegration' ./...`. `internal/arch` bu bölmeyi korur: etiketli dosyada
+`TestIntegration…` dışı ad, ya da etiketsiz dosyada `TestIntegration…` adı check'i kırar (`TestSelectorGuard`);
+`TestSelectorPartition` iki kümenin birleşiminin her Test işlevi olduğunu kanıtlar. Bilinen boşluk: alt test adları.
+
+**Konteyner kalıntısı:** `scripts/residue` süreç ve belleği ölçer, konteyneri ölçmez. Konteyner kanıtı: koşudan önce ve
+sonra (Ryuk'un çıkması için ~10 sn bekleyerek) `docker ps -a -q` çıktısı eşit olmalı. macOS'ta `residue`, `launchd`
+altına geçen Spotlight (`mdworker_shared`) işlerini check'in yetimi sayabilir (yanlış pozitif, `specs/backlog.md` B-12).
+
 | Katman | Araç | Neden |
 |---|---|---|
 | Go birim testleri | `testing` + `testify` (assert/require), tablo güdümlü | Standart kütüphane yeter; `testify` okunur doğrulama sağlar, lisansı serbesttir. |

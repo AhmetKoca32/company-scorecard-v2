@@ -19,3 +19,5 @@ Thumbs.db
 extensions/vscode/node_modules/
 extensions/vscode/out/
 extensions/vscode/*.vsix
+web/node_modules
+web/dist

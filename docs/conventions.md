@@ -13,8 +13,8 @@
   paths and protocol fields verbatim.
 
 ## Language & framework versions
-Go 1.24 (`go.mod`: `go 1.24` ya da üstü) · PostgreSQL 16 · Redis 7 · Node 22 LTS · React 18 + TypeScript (`strict`) + Vite.
-Kesin patch sürümleri yürüyen iskelet spec'inin PLAN adımında kilitlenir; kilitlendikten sonra burada güncellenir.
+Go 1.26 (`go.mod`: `go 1.26.0`; en güncel `pgx` ve `testcontainers-go` bu tabanı ister, ilk bakışta 1.24 hedeflenmişti) · PostgreSQL 16 · Redis 7 · Node 22 LTS · React 18 + TypeScript (`strict`) + Vite.
+Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint v2.16.0, govulncheck v1.11.0; Go sürümü `go.mod`'dan, Node `web/package.json` `engines` (>=22). Yerel govulncheck `$(go env GOPATH)/bin` altındadır; check.conf onu oradan çağırır.
 
 ## Naming
 - Go: standart idiom (`gofmt`, `go vet`, `golangci-lint`); dışa açık her şeyin doc yorumu var; paket adları kısa, küçük harf.
