@@ -4,7 +4,7 @@
 - Mode: lite
 - Plan: `specs/plans/0001-plan.md`
 - Self-critique: done
-- Revision: 2 (2026-12-20, bağımsız review triage'ı; insan kabul etti)
+- Revision: 3 (2026-12-20; rev. 2 bağımsız review triage'ı, rev. 3 Go tabanı 1.26 — plan A-1; insan kabul etti)
 - Sıra: walking skeleton'un 1/4'ü. Sonraki: 0002 (giriş ve oturum), 0003 (tenant izolasyonu), 0004 (boş karne ekranı). Bu spec diğerlerinin önkoşuludur.
 
 ## Intent
@@ -53,7 +53,7 @@ Bu spec'te kullanıcıya görünen bir ekran yok. İlişkili mockup (0002 ve 000
 - [ ] AC-7 — Art arda iki check koşusundan sonra ve yarıda kesilmiş ya da başarısız bir koşudan sonra da check'in başlattığı hiçbir süreç ya da konteyner kalmaz (`./scripts/residue`: `Residue: clean (fast + full)`).
 - [ ] AC-8 — Servis veritabanına ulaşabiliyorken durum sorgusu "hazır" döner; veritabanı durdurulunca "hazır değil" (HTTP 503) döner; her iki yanıtta sürüm, adres ya da hata metni bulunmaz.
 - [ ] AC-9 — Web uygulaması derlenir ve kabuk sayfası bileşen testinde yüklenir (başlık "Şirket Karnesi").
-- [ ] AC-10 — Hızlı profilde Go ≥ 1.24 ya da Node ≥ 22, tam profilde bunlara ek olarak konteyner çalışma zamanı ve ağ erişimi karşılanmazsa check ilk adımdan önce kırmızı biter ve eksiği adıyla söyler; hızlı profil konteyner ya da ağ eksikliğinden etkilenmez.
+- [ ] AC-10 — Hızlı profilde Go ≥ 1.26 ya da Node ≥ 22, tam profilde bunlara ek olarak konteyner çalışma zamanı ve ağ erişimi karşılanmazsa check ilk adımdan önce kırmızı biter ve eksiği adıyla söyler; hızlı profil konteyner ya da ağ eksikliğinden etkilenmez.
 - [ ] AC-11 — `./scripts/doctor` her iki profilin bu makinede koşabildiğini bildirir ve GitHub CI aynı sözleşmeyi koşar ve yeşil biter.
 
 ## Definition of Done
