@@ -16,7 +16,7 @@ import (
 
 func TestIntegrationEventLogAppendOnly(t *testing.T) {
 	ctx := t.Context()
-	pool, err := db.Open(ctx, pg.Start(t).URL)
+	pool, err := db.Open(ctx, pg.Start(t).AdminURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,9 +37,12 @@ func TestIntegrationEventLogAppendOnly(t *testing.T) {
 	if subj != 64 || ip != 64 || !tenantNull {
 		t.Fatalf("fields must be clipped to 64 and tenant empty: %d %d %v", subj, ip, tenantNull)
 	}
+	// The owner can run these statements, so a refusal can only be the trigger. (The runtime role is
+	// refused earlier, for lack of privilege, which would not prove the trigger.)
 	for _, stmt := range []string{`update event_log set kind = 'x'`, `delete from event_log`, `truncate event_log`} {
-		if _, err := pool.Exec(ctx, stmt); err == nil {
-			t.Errorf("%q must be rejected: the log is append-only", stmt)
+		_, err := pool.Exec(ctx, stmt)
+		if err == nil || !strings.Contains(err.Error(), "event_log is append-only") {
+			t.Errorf("%q must be rejected by the append-only trigger, got %v", stmt, err)
 		}
 	}
 }

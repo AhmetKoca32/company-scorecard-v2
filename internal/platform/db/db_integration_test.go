@@ -29,10 +29,10 @@ func tableCount(ctx context.Context, t *testing.T, url string) int {
 func TestIntegrationEmptyDatabase(t *testing.T) {
 	ctx := t.Context()
 	first := pg.Start(t)
-	if n := tableCount(ctx, t, first.URL); n != 0 {
+	if n := tableCount(ctx, t, first.AdminURL); n != 0 {
 		t.Fatalf("first instance not empty: %d tables", n)
 	}
-	p, err := db.Open(ctx, first.URL)
+	p, err := db.Open(ctx, first.AdminURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,11 +40,11 @@ func TestIntegrationEmptyDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Close()
-	if n := tableCount(ctx, t, first.URL); n != 1 {
+	if n := tableCount(ctx, t, first.AdminURL); n != 1 {
 		t.Fatalf("write not visible in same instance: %d", n)
 	}
 	second := pg.Start(t)
-	if n := tableCount(ctx, t, second.URL); n != 0 {
+	if n := tableCount(ctx, t, second.AdminURL); n != 0 {
 		t.Fatalf("second instance not empty: %d tables", n)
 	}
 }

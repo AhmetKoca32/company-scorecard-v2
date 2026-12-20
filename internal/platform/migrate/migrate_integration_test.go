@@ -3,6 +3,7 @@
 package migrate_test
 
 import (
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -14,7 +15,7 @@ import (
 
 func TestIntegrationMigrateAppliesOnceAndInOrder(t *testing.T) {
 	ctx := t.Context()
-	pool, err := db.Open(ctx, pg.Start(t).URL)
+	pool, err := db.Open(ctx, pg.Start(t).AdminURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +37,7 @@ func TestIntegrationMigrateAppliesOnceAndInOrder(t *testing.T) {
 
 func TestIntegrationMigrateFailureRollsBack(t *testing.T) {
 	ctx := t.Context()
-	pool, err := db.Open(ctx, pg.Start(t).URL)
+	pool, err := db.Open(ctx, pg.Start(t).AdminURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,7 @@ func TestIntegrationMigrateFailureRollsBack(t *testing.T) {
 
 func TestIntegrationIdentityMigrationApplies(t *testing.T) {
 	ctx := t.Context()
-	pool, err := db.Open(ctx, pg.Start(t).URL)
+	pool, err := db.Open(ctx, pg.Start(t).AdminURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,5 +68,33 @@ func TestIntegrationIdentityMigrationApplies(t *testing.T) {
 		if err := pool.QueryRow(ctx, `select to_regclass($1) is not null`, tbl).Scan(&ok); err != nil || !ok {
 			t.Fatalf("table %s missing (%v)", tbl, err)
 		}
+	}
+}
+
+// TestIntegrationMigrationStopsWhenRoleMissing: migration 0002 grants to the runtime role, which is
+// created outside the migrations. Without it the migration stops with a message that says what to do,
+// and leaves no half-applied change behind.
+func TestIntegrationMigrationStopsWhenRoleMissing(t *testing.T) {
+	ctx := t.Context()
+	inst := pg.Start(t)
+	pool, err := db.Open(ctx, inst.AdminURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(ctx, `drop role scorecard_app`); err != nil {
+		t.Fatal(err)
+	}
+	err = migrate.Up(ctx, pool.Pool, migrations.FS)
+	if err == nil || !strings.Contains(err.Error(), "role scorecard_app does not exist") {
+		t.Fatalf("want an error naming the missing role, got %v", err)
+	}
+	var recorded, hasName bool
+	if err := pool.QueryRow(ctx, `select exists (select 1 from schema_migrations where version = '0002_tenant_isolation'),
+		exists (select 1 from information_schema.columns where table_name = 'users' and column_name = 'name')`).Scan(&recorded, &hasName); err != nil {
+		t.Fatal(err)
+	}
+	if recorded || hasName {
+		t.Fatalf("a stopped migration must leave nothing behind: recorded=%v users.name=%v", recorded, hasName)
 	}
 }
