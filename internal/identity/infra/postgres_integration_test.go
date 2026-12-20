@@ -1,0 +1,263 @@
+//go:build integration
+
+package infra_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/app"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/domain"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/infra"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/db"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/id"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/migrate"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/testsupport/pg"
+	"github.com/AhmetKoca32/company-scorecard-v2/migrations"
+)
+
+type idGen struct{}
+
+func (idGen) New(now time.Time) (string, error) { return id.New(now) }
+
+type env struct {
+	pool *db.Pool
+	st   *infra.Postgres
+}
+
+func setup(t *testing.T) env {
+	t.Helper()
+	ctx := t.Context()
+	pool, err := db.Open(ctx, pg.Start(t).URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err := migrate.Up(ctx, pool.Pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	return env{pool: pool, st: infra.NewPostgres(pool.Pool, idGen{}, infra.NewDigester([]byte("0123456789abcdef0123456789abcdef")))}
+}
+
+func (e env) org(t *testing.T) string {
+	t.Helper()
+	oid, err := e.st.CreateOrganization(t.Context(), "Acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return oid
+}
+
+func (e env) user(t *testing.T, org, email, hash string, role domain.Role) domain.User {
+	t.Helper()
+	u := domain.User{OrganizationID: org, Email: email, PasswordHash: hash, Role: role}
+	if err := e.st.CreateUser(t.Context(), u); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.st.ByEmail(t.Context(), email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestIntegrationSetupConstraints(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	org := e.org(t)
+	norm := infra.EmailNormalizer{}
+	e.user(t, org, norm.Normalize("Ali@Example.com"), "$argon2id$x", domain.RoleOwner)
+
+	dup := domain.User{OrganizationID: org, Email: norm.Normalize("ALI@example.COM"), PasswordHash: "h", Role: domain.RoleSales}
+	if err := e.st.CreateUser(ctx, dup); !errors.Is(err, app.ErrEmailTaken) {
+		t.Fatalf("a case variant must collide after normalization, got %v", err)
+	}
+	other := e.org(t)
+	crossOrg := domain.User{OrganizationID: other, Email: "ali@example.com", PasswordHash: "h", Role: domain.RoleSales}
+	if err := e.st.CreateUser(ctx, crossOrg); !errors.Is(err, app.ErrEmailTaken) {
+		t.Fatalf("e-mail is unique across organizations, got %v", err)
+	}
+	ghost := domain.User{OrganizationID: "0198f000-0000-7000-8000-000000000000", Email: "x@example.com", PasswordHash: "h", Role: domain.RoleSales}
+	if err := e.st.CreateUser(ctx, ghost); !errors.Is(err, app.ErrOrgNotFound) {
+		t.Fatalf("unknown organization, got %v", err)
+	}
+	bad := domain.User{OrganizationID: org, Email: "y@example.com", PasswordHash: "h", Role: "admin"}
+	if err := e.st.CreateUser(ctx, bad); err == nil {
+		t.Fatal("the database must reject an invalid role")
+	}
+	if err := e.st.Disable(ctx, "ali@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := e.st.ByEmail(ctx, "ali@example.com"); !u.Disabled {
+		t.Fatal("user should be disabled")
+	}
+	if err := e.st.Disable(ctx, "missing@example.com"); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("want ErrNotFound, got %v", err)
+	}
+}
+
+func TestIntegrationPasswordStoredAsArgon2id(t *testing.T) {
+	e := setup(t)
+	h, err := infra.NewArgon2(infra.Argon2Params{MemoryKiB: 8, Time: 1, Threads: 1}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pw = "a very secret passphrase"
+	hash, _ := h.Hash(t.Context(), pw)
+	e.user(t, e.org(t), "a@example.com", hash, domain.RoleViewer)
+	var stored string
+	if err := e.pool.QueryRow(t.Context(), `select password_hash from users where email = 'a@example.com'`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(stored, "$argon2id$") || strings.Contains(stored, pw) {
+		t.Fatalf("stored value is not an argon2id digest: %q", stored)
+	}
+}
+
+func TestIntegrationThrottleAtomic(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	const email = "a@example.com"
+
+	var wg sync.WaitGroup
+	for range 20 { // concurrent failures never lose a count or double-lock
+		wg.Go(func() {
+			if _, _, err := e.st.RecordFailure(ctx, email, now, 5, 15*time.Minute); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	until, locked, err := e.st.LockedUntil(ctx, email, now)
+	if err != nil || !locked || !until.Equal(now.Add(15*time.Minute)) {
+		t.Fatalf("want locked until +15m, got %v %v %v", until, locked, err)
+	}
+	// more failures while locked do not extend the lock
+	if u2, l2, _ := e.st.RecordFailure(ctx, email, now.Add(10*time.Minute), 5, 15*time.Minute); !l2 || !u2.Equal(until) {
+		t.Fatalf("lock was extended: %v", u2)
+	}
+	// after the lock the count restarts: four more failures do not lock, the fifth does
+	after := now.Add(16 * time.Minute)
+	if _, locked, _ := e.st.LockedUntil(ctx, email, after); locked {
+		t.Fatal("lock should be over")
+	}
+	for i := 1; i <= 4; i++ {
+		if _, l, _ := e.st.RecordFailure(ctx, email, after, 5, 15*time.Minute); l {
+			t.Fatalf("locked after %d failures following the lock", i)
+		}
+	}
+	if _, l, _ := e.st.RecordFailure(ctx, email, after, 5, 15*time.Minute); !l {
+		t.Fatal("fifth failure must lock again")
+	}
+	// success resets; stale idle rows are purged on the next write
+	if err := e.st.Reset(ctx, email); err != nil {
+		t.Fatal(err)
+	}
+	if _, l, _ := e.st.LockedUntil(ctx, email, after); l {
+		t.Fatal("reset must clear the lock")
+	}
+}
+
+func TestIntegrationThrottleTableHoldsNoPlainEmail(t *testing.T) {
+	e := setup(t)
+	if _, _, err := e.st.RecordFailure(t.Context(), "secret@example.com", time.Now(), 5, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	if err := e.pool.QueryRow(t.Context(), `select key_hash from login_throttles`).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(key, "secret") || len(key) != 32 {
+		t.Fatalf("throttle key must be a 32-char digest, got %q", key)
+	}
+}
+
+func newSession(t *testing.T, e env, tk infra.Tokens, now time.Time) (sid, access, refresh string) {
+	t.Helper()
+	u := e.user(t, e.org(t), "s"+now.Format("150405.000000")+"@example.com", "h", domain.RoleFinance)
+	sid, _ = id.New(now)
+	a, ad, _ := tk.New()
+	r, rd, _ := tk.New()
+	err := e.st.Create(t.Context(), app.NewSession{ID: sid, UserID: u.ID, OrganizationID: u.OrganizationID,
+		AccessDigest: ad, AccessExpiresAt: now.Add(15 * time.Minute), RefreshDigest: rd, RefreshExpiresAt: now.Add(7 * 24 * time.Hour), Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sid, a, r
+}
+
+func TestIntegrationRefreshReuseRace(t *testing.T) {
+	e := setup(t)
+	var tk infra.Tokens
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	sid, access, refresh := newSession(t, e, tk, now)
+	if _, err := e.st.ByAccessDigest(t.Context(), tk.Digest(access)); err != nil {
+		t.Fatalf("fresh access token must resolve: %v", err)
+	}
+
+	var wg sync.WaitGroup
+	results := make(chan error, 2)
+	for range 2 {
+		wg.Go(func() {
+			_, nad, _ := tk.New()
+			_, nrd, _ := tk.New()
+			_, err := e.st.Rotate(context.Background(), app.RotateRequest{OldRefreshDigest: tk.Digest(refresh),
+				NewAccessDigest: nad, NewAccessExpires: now.Add(15 * time.Minute),
+				NewRefreshDigest: nrd, NewRefreshExpiry: now.Add(7 * 24 * time.Hour), Now: now})
+			results <- err
+		})
+	}
+	wg.Wait()
+	close(results)
+	var ok, reused int
+	for err := range results {
+		switch {
+		case err == nil:
+			ok++
+		case errors.Is(err, app.ErrTokenReused):
+			reused++
+		default:
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if ok != 1 || reused != 1 {
+		t.Fatalf("want exactly one winner and one reuse, got ok=%d reused=%d", ok, reused)
+	}
+	var revoked bool
+	if err := e.pool.QueryRow(t.Context(), `select revoked_at is not null from sessions where id = $1`, sid).Scan(&revoked); err != nil || !revoked {
+		t.Fatalf("reuse must revoke the whole session (%v)", err)
+	}
+	if _, err := e.st.ByAccessDigest(t.Context(), tk.Digest(access)); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("revoked session must not resolve, got %v", err)
+	}
+}
+
+func TestIntegrationRotateRejectsExpiredAndDisabled(t *testing.T) {
+	e := setup(t)
+	var tk infra.Tokens
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	_, _, refresh := newSession(t, e, tk, now)
+	_, nad, _ := tk.New()
+	_, nrd, _ := tk.New()
+	req := app.RotateRequest{OldRefreshDigest: tk.Digest(refresh), NewAccessDigest: nad, NewAccessExpires: now.Add(time.Minute),
+		NewRefreshDigest: nrd, NewRefreshExpiry: now.Add(time.Hour), Now: now.Add(7*24*time.Hour + time.Second)}
+	if _, err := e.st.Rotate(t.Context(), req); !errors.Is(err, app.ErrTokenInvalid) {
+		t.Fatalf("expired refresh token, got %v", err)
+	}
+	req.Now = now
+	if _, err := e.pool.Exec(t.Context(), `update users set disabled_at = now()`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Rotate(t.Context(), req); !errors.Is(err, app.ErrTokenInvalid) {
+		t.Fatalf("disabled user's refresh token, got %v", err)
+	}
+	req.OldRefreshDigest = tk.Digest("not-a-token")
+	if _, err := e.st.Rotate(t.Context(), req); !errors.Is(err, app.ErrTokenInvalid) {
+		t.Fatalf("unknown refresh token, got %v", err)
+	}
+}

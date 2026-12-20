@@ -26,10 +26,11 @@ func ParseRole(s string) (Role, error) {
 
 // User is an account of an organization.
 type User struct {
-	ID             string
-	OrganizationID string
-	Email          string // normalized
-	PasswordHash   string
-	Role           Role
-	Disabled       bool
+	ID               string
+	OrganizationID   string
+	OrganizationName string
+	Email            string // normalized
+	PasswordHash     string
+	Role             Role
+	Disabled         bool
 }

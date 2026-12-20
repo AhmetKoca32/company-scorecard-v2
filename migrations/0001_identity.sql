@@ -26,6 +26,8 @@ create table login_throttles (
   updated_at timestamptz not null
 );
 
+create index login_throttles_updated_at_idx on login_throttles (updated_at);
+
 create table sessions (
   id uuid primary key,
   user_id uuid not null references users (id),
