@@ -1,0 +1,45 @@
+//go:build integration
+
+package eventlog_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/db"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/eventlog"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/migrate"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/testsupport/pg"
+	"github.com/AhmetKoca32/company-scorecard-v2/migrations"
+)
+
+func TestIntegrationEventLogAppendOnly(t *testing.T) {
+	ctx := t.Context()
+	pool, err := db.Open(ctx, pg.Start(t).URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := migrate.Up(ctx, pool.Pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	w := eventlog.NewWriter(pool.Pool)
+	long := strings.Repeat("x", 500)
+	if err := w.Append(ctx, eventlog.Entry{OccurredAt: time.Now(), Kind: "login_failed", Subject: long, IP: long}); err != nil {
+		t.Fatalf("append without tenant and with long fields: %v", err)
+	}
+	var subj, ip int
+	var tenantNull bool
+	if err := pool.QueryRow(ctx, `select char_length(subject), char_length(ip), tenant_id is null from event_log`).Scan(&subj, &ip, &tenantNull); err != nil {
+		t.Fatal(err)
+	}
+	if subj != 64 || ip != 64 || !tenantNull {
+		t.Fatalf("fields must be clipped to 64 and tenant empty: %d %d %v", subj, ip, tenantNull)
+	}
+	for _, stmt := range []string{`update event_log set kind = 'x'`, `delete from event_log`, `truncate event_log`} {
+		if _, err := pool.Exec(ctx, stmt); err == nil {
+			t.Errorf("%q must be rejected: the log is append-only", stmt)
+		}
+	}
+}

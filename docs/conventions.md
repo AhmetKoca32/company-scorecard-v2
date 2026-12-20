@@ -50,6 +50,9 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 - Yazan komutun karne önbellek anahtarlarını düşürmeyi unutması (karne eski rakamı gösterir) — geçersiz kılma ayrı testle kanıtlanır (BR-7 zinciri) — bootstrap
 - Dönem sınırı ve saat dilimi (31 Aralık 23:30 UTC = İstanbul'da 1 Ocak) — dönem hesabı kurumun saat diliminde — bootstrap
 - Excel içe aktarma: `=`, `+`, `-`, `@` ile başlayan hücre (formül enjeksiyonu) ve Türkçe ondalık ayracı (`1.234,50`) — etkisizleştir ve kültüre duyarlı ayrıştır — bootstrap
+- E-posta büyük/küçük harf: `strings.ToLower` Türkçe `İ/ı` ile yanlış katlar — kimlik anahtarı `infra/email.go` içinde NFKC + dilden bağımsız `cases.Fold()` ile üretilir (`x/text` sürümü kilitlidir; sürüm değişince `TestNormalizeEmail` tablosu yeniden doğrulanır) — 0002
+- Giriş yanıtında "e-posta yok" ile "parola yanlış" farkı (kullanıcı numaralandırma) — bilinmeyen e-postada da sahte özetle doğrulama yapılır, aynı yanıt ve aynı kilit sayacı — 0002
+- Test içinde `tail`/`head` ile boru: çıkış kodunu gizler, kırmızı check ile commit atılır — `check` çıkış kodu ayrıca denetlenir — 0002
 
 ## Enforced by tooling
 `gofmt`, `go vet`, `golangci-lint`, `go build`, `govulncheck` (Go); `tsc --noEmit` (strict), ESLint, `npm audit` (web);
