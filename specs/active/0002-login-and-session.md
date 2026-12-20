@@ -1,6 +1,6 @@
 # Spec 0002 — Giriş ve oturum
 
-- Status: Draft
+- Status: Approved
 - Mode: lite
 - Plan: `specs/plans/0002-plan.md`
 - Self-critique: done
