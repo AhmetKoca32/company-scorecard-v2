@@ -4,7 +4,10 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"strconv"
+	"strings"
+	"time"
 )
 
 // Config is the runtime configuration of the API service.
@@ -34,4 +37,98 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	cfg.DatabaseURL = url
 	return cfg, nil
+}
+
+// Auth holds the authentication settings (spec 0002). Every threshold is configurable.
+type Auth struct {
+	// LogHMACKey keys the digests of e-mail addresses in the event log and the throttle table.
+	LogHMACKey []byte
+	// Argon2 cost parameters.
+	Argon2MemoryKiB uint32
+	Argon2Time      uint32
+	Argon2Threads   uint8
+	// MaxConcurrentHashes bounds simultaneous password hashing (memory use).
+	MaxConcurrentHashes int
+	// MaxFailures consecutive failures lock an e-mail for LockDuration.
+	MaxFailures  int
+	LockDuration time.Duration
+	// LoginRatePerMinute is the per-IP login request allowance.
+	LoginRatePerMinute int
+	AccessTTL          time.Duration
+	RefreshTTL         time.Duration
+	// TrustedProxies are the peers whose X-Forwarded-For is believed.
+	TrustedProxies []netip.Prefix
+	// CookieSecure sets the Secure attribute on the refresh cookie (false only for local HTTP).
+	CookieSecure bool
+}
+
+// minHMACKeyBytes is the shortest accepted LOG_HMAC_KEY.
+const minHMACKeyBytes = 32
+
+// LoadAuth builds the authentication settings from the environment. LOG_HMAC_KEY is required.
+func LoadAuth(lookup func(string) (string, bool)) (Auth, error) {
+	a := Auth{
+		Argon2MemoryKiB: 64 * 1024, Argon2Time: 3, Argon2Threads: 2,
+		MaxConcurrentHashes: 8, MaxFailures: 5, LockDuration: 15 * time.Minute,
+		LoginRatePerMinute: 10, AccessTTL: 15 * time.Minute, RefreshTTL: 7 * 24 * time.Hour,
+		CookieSecure: true,
+	}
+	key, ok := lookup("LOG_HMAC_KEY")
+	if !ok || key == "" {
+		return Auth{}, fmt.Errorf("%w: LOG_HMAC_KEY", ErrMissing)
+	}
+	if len(key) < minHMACKeyBytes {
+		return Auth{}, fmt.Errorf("config: LOG_HMAC_KEY must be at least %d bytes", minHMACKeyBytes)
+	}
+	a.LogHMACKey = []byte(key)
+
+	var err error
+	ints := []struct {
+		name string
+		dst  func(int)
+		min  int
+	}{
+		{"ARGON2_MEMORY_KIB", func(v int) { a.Argon2MemoryKiB = uint32(v) }, 8},
+		{"ARGON2_TIME", func(v int) { a.Argon2Time = uint32(v) }, 1},
+		{"ARGON2_THREADS", func(v int) { a.Argon2Threads = uint8(v) }, 1},
+		{"MAX_CONCURRENT_HASHES", func(v int) { a.MaxConcurrentHashes = v }, 1},
+		{"LOGIN_MAX_FAILURES", func(v int) { a.MaxFailures = v }, 1},
+		{"LOGIN_LOCK_MINUTES", func(v int) { a.LockDuration = time.Duration(v) * time.Minute }, 1},
+		{"LOGIN_RATE_PER_MINUTE", func(v int) { a.LoginRatePerMinute = v }, 1},
+		{"ACCESS_TTL_MINUTES", func(v int) { a.AccessTTL = time.Duration(v) * time.Minute }, 1},
+		{"REFRESH_TTL_HOURS", func(v int) { a.RefreshTTL = time.Duration(v) * time.Hour }, 1},
+	}
+	for _, f := range ints {
+		v, ok := lookup(f.name)
+		if !ok || v == "" {
+			continue
+		}
+		n, perr := strconv.Atoi(v)
+		if perr != nil || n < f.min || n > 1<<30 {
+			err = errors.Join(err, fmt.Errorf("config: %s %q is not a valid value", f.name, v))
+			continue
+		}
+		f.dst(n)
+	}
+	if v, ok := lookup("AUTH_COOKIE_SECURE"); ok && v != "" {
+		b, perr := strconv.ParseBool(v)
+		if perr != nil {
+			err = errors.Join(err, fmt.Errorf("config: AUTH_COOKIE_SECURE %q is not a boolean", v))
+		}
+		a.CookieSecure = b
+	}
+	if v, ok := lookup("TRUSTED_PROXY_CIDRS"); ok && v != "" {
+		for _, c := range strings.Split(v, ",") {
+			p, perr := netip.ParsePrefix(strings.TrimSpace(c))
+			if perr != nil {
+				err = errors.Join(err, fmt.Errorf("config: TRUSTED_PROXY_CIDRS entry %q is not a CIDR", c))
+				continue
+			}
+			a.TrustedProxies = append(a.TrustedProxies, p)
+		}
+	}
+	if err != nil {
+		return Auth{}, err
+	}
+	return a, nil
 }
