@@ -8,4 +8,5 @@ var (
 	ErrInvalidEmail    = errors.New("identity: invalid e-mail")
 	ErrInvalidPassword = errors.New("identity: invalid password")
 	ErrInvalidRole     = errors.New("identity: invalid role")
+	ErrInvalidName     = errors.New("identity: invalid name")
 )

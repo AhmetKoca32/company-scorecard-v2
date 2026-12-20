@@ -29,6 +29,7 @@ type User struct {
 	ID               string
 	OrganizationID   string
 	OrganizationName string
+	Name             string // display name (spec 0003)
 	Email            string // normalized
 	PasswordHash     string
 	Role             Role

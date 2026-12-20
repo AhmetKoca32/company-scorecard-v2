@@ -24,7 +24,7 @@ import (
 
 const usage = `usage:
   setup org create --name <name>
-  setup user create --org <org-id> --email <email> --role <owner|sales|finance|viewer>   (password on stdin)
+  setup user create --org <org-id> --email <email> --name <name> --role <owner|sales|finance|viewer>   (password on stdin)
   setup user disable --email <email>`
 
 // Admin is what the commands need from storage; the PostgreSQL store satisfies it.
@@ -164,7 +164,7 @@ func run(ctx context.Context, env Env, args []string) error {
 }
 
 func createUser(ctx context.Context, env Env, args []string) error {
-	f, err := flags(args, "org", "email", "role")
+	f, err := flags(args, "org", "email", "name", "role")
 	if err != nil {
 		return err
 	}
@@ -173,6 +173,10 @@ func createUser(ctx context.Context, env Env, args []string) error {
 	}
 	if err := domain.ValidateEmail(f["email"]); err != nil {
 		return fmt.Errorf("invalid e-mail: %w", err)
+	}
+	name, err := domain.ValidateName(f["name"])
+	if err != nil {
+		return errors.New("name must be 1-200 characters without control characters")
 	}
 	role, err := domain.ParseRole(f["role"])
 	if err != nil {
@@ -191,7 +195,7 @@ func createUser(ctx context.Context, env Env, args []string) error {
 	if err != nil {
 		return fmt.Errorf("hash password: %w", err)
 	}
-	u := domain.User{OrganizationID: f["org"], Email: env.Norm.Normalize(f["email"]), PasswordHash: hash, Role: role}
+	u := domain.User{OrganizationID: f["org"], Email: env.Norm.Normalize(f["email"]), Name: name, PasswordHash: hash, Role: role}
 	switch err := env.Admin.CreateUser(ctx, u); {
 	case errors.Is(err, app.ErrEmailTaken):
 		return errors.New("e-mail is already registered")
