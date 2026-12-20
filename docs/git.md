@@ -63,4 +63,4 @@
 - The gate list completed (`.github/pull_request_template.md`, or `docs/ship-checklist.md` on any
   host); `./scripts/ci` green in CI — with no host, `./scripts/ci --base <default branch>` green on
   the branch before the merge; squash-merge.
-- **Merge'ün yürütülmesi** (karar değil): `docs/decisions/0001-agent-executes-merge.md` — hassas olmayan `chore/` ve `trivial/` PR'ları şartlar sağlanınca ajan squash-merge eder; diğerleri insanın açık sözüyle.
+- **Merge insanın işidir** (hiçbir PR'ı ajan merge etmez): `docs/decisions/0002-merge-stays-human.md`; ajan PR'ı yeşil CI ve gözden geçirme kaydıyla merge'e hazır getirir.

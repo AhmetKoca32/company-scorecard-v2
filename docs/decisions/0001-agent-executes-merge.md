@@ -1,6 +1,6 @@
 # ADR 0001 — Merge'ü ajan yürütür; karar insanda kalır
 
-- Status: Accepted
+- Status: Superseded by ADR-0002
 - Date: 2026-12-20
 
 ## Context
