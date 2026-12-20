@@ -14,3 +14,6 @@ fix-2 lands here with `Deferred by: auto`). Nothing lands here without that deci
   — Recommendation: <the reviewer's action> — Deferred by: <name, or auto>, <YYYY-MM-DD>, <why>
   A decision deferred at bootstrap (its REPORT) uses Source: bootstrap <YYYY-MM-DD>.
 -->
+
+- **B-1** — `scripts/check` and `scripts/doctor` fail to parse under macOS `/bin/sh` (bash 3.2): `syntax error near unexpected token ';;'` (scripts/check:69, scripts/doctor:211); they run under `dash` — Source: bootstrap 2026-12-20 — Severity: Low (local only; CI on Ubuntu is not affected)
+  — Recommendation: run `dash ./scripts/check` and `dash ./scripts/doctor` locally; do not patch the ANEW scripts (it would conflict with `/upgrade`); report it upstream and drop the workaround when a release fixes it — Deferred by: Ahmet KOCA, 2026-12-20, a local workaround exists and patching the scripts would complicate upgrades
