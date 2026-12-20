@@ -66,3 +66,26 @@ func TestParseRole(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateName(t *testing.T) {
+	long := strings.Repeat("ğ", MaxNameLen)
+	cases := []struct {
+		in, want string
+		ok       bool
+	}{
+		{"Ayşe Yılmaz", "Ayşe Yılmaz", true},
+		{"  Ayşe  ", "Ayşe", true},
+		{long, long, true},
+		{long + "x", "", false},
+		{"", "", false},
+		{"   ", "", false},
+		{"Ay\x00şe", "", false},
+		{"Ayşe\nYılmaz", "", false},
+	}
+	for _, c := range cases {
+		got, err := ValidateName(c.in)
+		if (err == nil) != c.ok || got != c.want {
+			t.Errorf("ValidateName(%q) = %q, %v; want %q ok=%v", c.in, got, err, c.want, c.ok)
+		}
+	}
+}

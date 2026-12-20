@@ -28,6 +28,12 @@ import (
 // limiterKeys bounds the per-IP limiter's memory.
 const limiterKeys = 100_000
 
+// The audit queue and the bound on one write (plan 0003, Q-5): a full queue drops and counts.
+const (
+	auditQueue        = 256
+	auditWriteTimeout = 5 * time.Second
+)
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "api:", err)
@@ -44,15 +50,32 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	adminURL, err := config.LoadAdmin(os.LookupEnv)
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// The owner applies the migrations and is then put away; the service itself runs as the runtime
+	// role, which row-level security binds (docs/decisions/0004).
+	owner, err := db.Open(ctx, adminURL)
+	if err != nil {
+		return err
+	}
+	err = migrate.Up(ctx, owner.Pool, migrations.FS)
+	owner.Close()
+	if err != nil {
+		return err
+	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	if err := migrate.Up(ctx, pool.Pool, migrations.FS); err != nil {
+	// A runtime URL that points at a superuser or the owner would turn isolation off without a sound:
+	// the service does not start.
+	if err := db.CheckRuntimeRole(ctx, pool); err != nil {
 		return err
 	}
 
@@ -63,11 +86,23 @@ func run() error {
 	clk := clock.Real{}
 	digester := infra.NewDigester(auth.LogHMACKey)
 	store := infra.NewPostgres(pool.Pool, infra.IDs{}, digester)
-	svc := app.NewService(app.Deps{
+	events := infra.NewAuditLog(eventlog.NewWriter(pool.Pool), digester, clk)
+	audit := infra.NewAuditSink(events, auditQueue, auditWriteTimeout, clk, slog.Default())
+	defer func() { // runs before pool.Close: the queue is written out while the pool still works
+		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := audit.Close(c); err != nil {
+			slog.Error("audit sink did not drain", "err", err, "dropped", audit.Dropped())
+		}
+	}()
+	svc, err := app.NewService(app.Deps{
 		Users: store, Throttle: store, Sessions: store,
-		Events: infra.NewAuditLog(eventlog.NewWriter(pool.Pool), digester, clk),
+		Events: events, Audit: audit,
 		Hasher: hasher, Tokens: infra.Tokens{}, Norm: infra.EmailNormalizer{}, Clock: clk, IDs: infra.IDs{},
 	}, app.Settings{MaxFailures: auth.MaxFailures, LockFor: auth.LockDuration, AccessTTL: auth.AccessTTL, RefreshTTL: auth.RefreshTTL})
+	if err != nil {
+		return err // a missing audit sink stops the start: no silent loss of cross-tenant events
+	}
 	identity := idhttp.New(idhttp.Options{
 		Service: svc, Limiter: ratelimit.New(clk, auth.LoginRatePerMinute, time.Minute, limiterKeys),
 		TrustedProxies: auth.TrustedProxies, CookieSecure: auth.CookieSecure, Now: clk.Now,

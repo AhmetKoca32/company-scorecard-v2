@@ -35,7 +35,9 @@ Dizin düzeni: `cmd/api/` · `internal/<modül>/{domain,app,infra,http}/` · `we
 - `scorecard` yazmaz; sorgu/görünüm okur. Önbellek geçersiz kılma, yazan komutun sonunda olayla tetiklenir.
 - `web/` backend ile yalnızca REST ile konuşur.
 - **Tenant izolasyonu iki katmanlıdır:** her tabloda `tenant_id` + her sorguda zorunlu tenant koşulu + PostgreSQL RLS
-  (işlem başına `SET LOCAL app.tenant_id`). Başka kiracının kaydı **404** döner.
+  (işlem başına `set_config('app.tenant_id', …, true)`, yalnız `tenant.WithTx`/`tenant.Bind` ile; değer oturumdan gelir). Başka kiracının
+  kaydı **404** döner. İki rol: sahip (`scorecard`, migrasyon ve `setup`) ve çalışma zamanı (`scorecard_app`, RLS onu bağlar);
+  `api` yanlış rolle başlamaz ([ADR 0004](decisions/0004-rls-two-role-model.md)).
 
 ## Forbidden dependencies (make them testable)
 Her madde `scripts/check` içindeki mimari testle (`internal/arch`) doğrulanır; ihlal check'i kırar.

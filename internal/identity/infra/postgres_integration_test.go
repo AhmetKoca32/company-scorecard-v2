@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/app"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/domain"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/infra"
@@ -24,28 +26,38 @@ type idGen struct{}
 
 func (idGen) New(now time.Time) (string, error) { return id.New(now) }
 
+// env has two stores on purpose. st is the application's: it connects as the runtime role, which row-level
+// security binds, and is what every test of behavior goes through. seed connects as the owner and
+// does what the setup tool does (organizations, users, disabling). pool is the owner's pool for
+// verification queries that must see every row.
 type env struct {
-	pool *db.Pool
+	pool *pgxpool.Pool
 	st   *infra.Postgres
+	seed *infra.Postgres
+	// runtimeURL connects as the runtime role, for tests that run SQL the way the application would.
+	runtimeURL string
 }
 
 func setup(t *testing.T) env {
 	t.Helper()
 	ctx := t.Context()
-	pool, err := db.Open(ctx, pg.Start(t).URL)
+	inst := pg.Start(t)
+	admin := inst.AdminPool(t)
+	if err := migrate.Up(ctx, admin, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := db.Open(ctx, inst.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(pool.Close)
-	if err := migrate.Up(ctx, pool.Pool, migrations.FS); err != nil {
-		t.Fatal(err)
-	}
-	return env{pool: pool, st: infra.NewPostgres(pool.Pool, idGen{}, infra.NewDigester([]byte("0123456789abcdef0123456789abcdef")))}
+	t.Cleanup(rt.Close)
+	dg := infra.NewDigester([]byte("0123456789abcdef0123456789abcdef"))
+	return env{pool: admin, st: infra.NewPostgres(rt.Pool, idGen{}, dg), seed: infra.NewPostgres(admin, idGen{}, dg), runtimeURL: inst.URL}
 }
 
 func (e env) org(t *testing.T) string {
 	t.Helper()
-	oid, err := e.st.CreateOrganization(t.Context(), "Acme")
+	oid, err := e.seed.CreateOrganization(t.Context(), "Acme")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,8 +66,8 @@ func (e env) org(t *testing.T) string {
 
 func (e env) user(t *testing.T, org, email, hash string, role domain.Role) domain.User {
 	t.Helper()
-	u := domain.User{OrganizationID: org, Email: email, PasswordHash: hash, Role: role}
-	if err := e.st.CreateUser(t.Context(), u); err != nil {
+	u := domain.User{OrganizationID: org, Email: email, Name: "Test User", PasswordHash: hash, Role: role}
+	if err := e.seed.CreateUser(t.Context(), u); err != nil {
 		t.Fatal(err)
 	}
 	got, err := e.st.ByEmail(t.Context(), email)
@@ -72,30 +84,30 @@ func TestIntegrationSetupConstraints(t *testing.T) {
 	norm := infra.EmailNormalizer{}
 	e.user(t, org, norm.Normalize("Ali@Example.com"), "$argon2id$x", domain.RoleOwner)
 
-	dup := domain.User{OrganizationID: org, Email: norm.Normalize("ALI@example.COM"), PasswordHash: "h", Role: domain.RoleSales}
-	if err := e.st.CreateUser(ctx, dup); !errors.Is(err, app.ErrEmailTaken) {
+	dup := domain.User{OrganizationID: org, Email: norm.Normalize("ALI@example.COM"), Name: "Test User", PasswordHash: "h", Role: domain.RoleSales}
+	if err := e.seed.CreateUser(ctx, dup); !errors.Is(err, app.ErrEmailTaken) {
 		t.Fatalf("a case variant must collide after normalization, got %v", err)
 	}
 	other := e.org(t)
-	crossOrg := domain.User{OrganizationID: other, Email: "ali@example.com", PasswordHash: "h", Role: domain.RoleSales}
-	if err := e.st.CreateUser(ctx, crossOrg); !errors.Is(err, app.ErrEmailTaken) {
+	crossOrg := domain.User{OrganizationID: other, Email: "ali@example.com", Name: "Test User", PasswordHash: "h", Role: domain.RoleSales}
+	if err := e.seed.CreateUser(ctx, crossOrg); !errors.Is(err, app.ErrEmailTaken) {
 		t.Fatalf("e-mail is unique across organizations, got %v", err)
 	}
-	ghost := domain.User{OrganizationID: "0198f000-0000-7000-8000-000000000000", Email: "x@example.com", PasswordHash: "h", Role: domain.RoleSales}
-	if err := e.st.CreateUser(ctx, ghost); !errors.Is(err, app.ErrOrgNotFound) {
+	ghost := domain.User{OrganizationID: "0198f000-0000-7000-8000-000000000000", Email: "x@example.com", Name: "Test User", PasswordHash: "h", Role: domain.RoleSales}
+	if err := e.seed.CreateUser(ctx, ghost); !errors.Is(err, app.ErrOrgNotFound) {
 		t.Fatalf("unknown organization, got %v", err)
 	}
-	bad := domain.User{OrganizationID: org, Email: "y@example.com", PasswordHash: "h", Role: "admin"}
-	if err := e.st.CreateUser(ctx, bad); err == nil {
+	bad := domain.User{OrganizationID: org, Email: "y@example.com", Name: "Test User", PasswordHash: "h", Role: "admin"}
+	if err := e.seed.CreateUser(ctx, bad); err == nil {
 		t.Fatal("the database must reject an invalid role")
 	}
-	if err := e.st.Disable(ctx, "ali@example.com"); err != nil {
+	if err := e.seed.Disable(ctx, "ali@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	if u, _ := e.st.ByEmail(ctx, "ali@example.com"); !u.Disabled {
 		t.Fatal("user should be disabled")
 	}
-	if err := e.st.Disable(ctx, "missing@example.com"); !errors.Is(err, app.ErrNotFound) {
+	if err := e.seed.Disable(ctx, "missing@example.com"); !errors.Is(err, app.ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
 }
@@ -276,7 +288,7 @@ func TestIntegrationDisableCutsOpenSessions(t *testing.T) {
 	if _, err := e.st.ByAccessDigest(t.Context(), tk.Digest(access)); err != nil {
 		t.Fatalf("before disabling the token must resolve: %v", err)
 	}
-	if err := e.st.Disable(t.Context(), email); err != nil {
+	if err := e.seed.Disable(t.Context(), email); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.st.ByAccessDigest(t.Context(), tk.Digest(access)); !errors.Is(err, app.ErrNotFound) {
@@ -295,7 +307,7 @@ func TestIntegrationDisableCutsOpenSessions(t *testing.T) {
 	if _, err := e.st.ByAccessDigest(t.Context(), tk.Digest(access2)); !errors.Is(err, app.ErrNotFound) {
 		t.Fatalf("a disabled user's token must not resolve, got %v", err)
 	}
-	if err := e.st.Disable(t.Context(), "nobody@example.com"); !errors.Is(err, app.ErrNotFound) {
+	if err := e.seed.Disable(t.Context(), "nobody@example.com"); !errors.Is(err, app.ErrNotFound) {
 		t.Fatalf("unknown e-mail: %v", err)
 	}
 }

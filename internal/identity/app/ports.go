@@ -21,6 +21,7 @@ var (
 	ErrBadCredential = errors.New("identity: bad credentials")
 	ErrLocked        = errors.New("identity: account temporarily locked")
 	ErrInvalidInput  = errors.New("identity: invalid input")
+	ErrAuditRequired = errors.New("identity: audit sink is required")
 )
 
 // Clock is the time source.
@@ -50,6 +51,12 @@ type UserStore interface {
 	CreateOrganization(ctx context.Context, name string) (id string, err error)
 	CreateUser(ctx context.Context, u domain.User) error // ErrEmailTaken, ErrOrgNotFound
 	Disable(ctx context.Context, email string) error     // ErrNotFound
+	// ProfileByID reads a user of the organization orgID inside that tenant. ErrNotFound covers both
+	// a missing id and another organization's user: the caller cannot tell them apart.
+	ProfileByID(ctx context.Context, orgID, id string) (domain.Profile, error)
+	// IsForeignUser reports whether id belongs to a user of another organization than orgID. It only
+	// classifies a 404 for the audit event; the answer never reaches a client.
+	IsForeignUser(ctx context.Context, orgID, id string) (bool, error)
 }
 
 // ThrottleStore keeps per-e-mail failure counters; it digests the e-mail itself.
@@ -67,12 +74,20 @@ type Event struct {
 	Email    string
 	TenantID string
 	IP       string
+	// ActorID is the user who acted; Subject is a target identifier safe to store as it is (a
+	// record id, not an e-mail). When Subject is empty, a non-empty Email is digested into it.
+	ActorID string
+	Subject string
 }
 
 // EventLog appends security events.
 type EventLog interface {
 	Record(ctx context.Context, e Event) error
 }
+
+// AuditSink takes events that must not delay a response. Enqueue never blocks and never fails the
+// caller: an event it cannot take is counted and reported by the adapter, not returned.
+type AuditSink interface{ Enqueue(e Event) }
 
 // SessionView is what a valid access token resolves to.
 type SessionView struct {

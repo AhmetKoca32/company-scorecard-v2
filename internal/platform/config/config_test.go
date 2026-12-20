@@ -74,3 +74,13 @@ func TestLoadAuthOverridesAndErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadAdminRequiresItsOwnURL(t *testing.T) {
+	if _, err := LoadAdmin(lookupOf(map[string]string{"DATABASE_URL": "postgres://runtime"})); !errors.Is(err, ErrMissing) {
+		t.Fatalf("the runtime URL must not stand in for the owner's: %v", err)
+	}
+	got, err := LoadAdmin(lookupOf(map[string]string{"MIGRATE_DATABASE_URL": "postgres://owner"}))
+	if err != nil || got != "postgres://owner" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}

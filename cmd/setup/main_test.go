@@ -60,7 +60,7 @@ func exec(a *fakeAdmin, stdin string, args ...string) (string, error) {
 }
 
 func TestSetupRejects(t *testing.T) {
-	good := []string{"user", "create", "--org", org, "--email", "Ali@Example.com", "--role", "sales"}
+	good := []string{"user", "create", "--org", org, "--email", "Ali@Example.com", "--name", "Ali Veli", "--role", "sales"}
 	with := func(i int, v string) []string {
 		c := append([]string(nil), good...)
 		c[i] = v
@@ -75,7 +75,10 @@ func TestSetupRejects(t *testing.T) {
 	}{
 		{"short password", &fakeAdmin{}, "short-pass\n", good, "password"},
 		{"empty password", &fakeAdmin{}, "", good, "password"},
-		{"invalid role", &fakeAdmin{}, "a-long-enough-pass\n", with(7, "admin"), "role"},
+		{"invalid role", &fakeAdmin{}, "a-long-enough-pass\n", with(9, "admin"), "role"},
+		{"blank name", &fakeAdmin{}, "a-long-enough-pass\n", with(7, "   "), "name"},
+		{"name with control character", &fakeAdmin{}, "a-long-enough-pass\n", with(7, "Ali\x00Veli"), "name"},
+		{"missing name", &fakeAdmin{}, "a-long-enough-pass\n", []string{"user", "create", "--org", org, "--email", "a@example.com", "--role", "sales"}, "--name is required"},
 		{"invalid e-mail", &fakeAdmin{}, "a-long-enough-pass\n", with(5, "not-an-email"), "e-mail"},
 		{"org id not an id", &fakeAdmin{}, "a-long-enough-pass\n", with(3, "nope"), "unknown organization"},
 		{"unknown org", &fakeAdmin{noOrg: true}, "a-long-enough-pass\n", good, "unknown organization"},
@@ -106,11 +109,11 @@ func TestSetupCreatesAndDisables(t *testing.T) {
 	if err != nil || strings.TrimSpace(out) != org || a.orgs[0] != "Acme" {
 		t.Fatalf("org create: %q %v %v", out, err, a.orgs)
 	}
-	if _, err := exec(a, "a-long-enough-pass\n", "user", "create", "--org", org, "--email", "Ali@Example.com", "--role", "owner"); err != nil {
+	if _, err := exec(a, "a-long-enough-pass\n", "user", "create", "--org", org, "--email", "Ali@Example.com", "--name", "  Ali Veli ", "--role", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	u := a.created[0]
-	if u.Email != "ali@example.com" || u.Role != domain.RoleOwner || u.PasswordHash != "hash-of-a-long-enough-pass" {
+	if u.Email != "ali@example.com" || u.Name != "Ali Veli" || u.Role != domain.RoleOwner || u.PasswordHash != "hash-of-a-long-enough-pass" {
 		t.Fatalf("stored user: %+v", u)
 	}
 	if _, err := exec(a, "", "user", "disable", "--email", "ALI@example.com"); err != nil || a.disabled[0] != "ali@example.com" {

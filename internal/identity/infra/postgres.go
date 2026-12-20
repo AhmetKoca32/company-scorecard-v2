@@ -12,6 +12,7 @@ import (
 
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/app"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/domain"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/tenant"
 )
 
 // Postgres implements UserStore, ThrottleStore and SessionStore with parameterized queries.
@@ -41,13 +42,15 @@ func pgCode(err error) string {
 
 // --- UserStore ---
 
-// ByEmail finds an account by its normalized e-mail.
+// ByEmail finds an account by its normalized e-mail. It is the one read made before a tenant is
+// known, so it goes through identity_login_lookup (migration 0002, SECURITY DEFINER), which returns
+// the sign-in columns and reaches no other table.
 func (p *Postgres) ByEmail(ctx context.Context, email string) (domain.User, error) {
 	var u domain.User
 	var role string
 	var disabled *time.Time
-	err := p.pool.QueryRow(ctx, `select u.id, u.organization_id, o.name, u.email, u.password_hash, u.role, u.disabled_at
-		from users u join organizations o on o.id = u.organization_id where u.email = $1`, email).
+	err := p.pool.QueryRow(ctx, `select id, organization_id, organization_name, email, password_hash, role, disabled_at
+		from public.identity_login_lookup($1)`, email).
 		Scan(&u.ID, &u.OrganizationID, &u.OrganizationName, &u.Email, &u.PasswordHash, &role, &disabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.User{}, app.ErrNotFound
@@ -80,8 +83,8 @@ func (p *Postgres) CreateUser(ctx context.Context, u domain.User) error {
 	if err != nil {
 		return err
 	}
-	_, err = p.pool.Exec(ctx, `insert into users (id, organization_id, email, password_hash, role, created_at)
-		values ($1, $2, $3, $4, $5, $6)`, uid, u.OrganizationID, u.Email, u.PasswordHash, string(u.Role), now)
+	_, err = p.pool.Exec(ctx, `insert into users (id, organization_id, email, name, password_hash, role, created_at)
+		values ($1, $2, $3, $4, $5, $6, $7)`, uid, u.OrganizationID, u.Email, u.Name, u.PasswordHash, string(u.Role), now)
 	switch pgCode(err) {
 	case "":
 		if err != nil {
@@ -94,6 +97,37 @@ func (p *Postgres) CreateUser(ctx context.Context, u domain.User) error {
 		return app.ErrOrgNotFound
 	}
 	return fmt.Errorf("users: create: %w", err)
+}
+
+// ProfileByID reads a user inside the organization's tenant. The condition on organization_id is the
+// application's layer; row-level security is the database's, and either alone is enough.
+func (p *Postgres) ProfileByID(ctx context.Context, orgID, id string) (domain.Profile, error) {
+	var pr domain.Profile
+	var role string
+	err := tenant.WithTx(ctx, p.pool, orgID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select id, name, role from users where id = $1 and organization_id = $2`, id, orgID).
+			Scan(&pr.ID, &pr.Name, &role)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Profile{}, app.ErrNotFound
+	}
+	if err != nil {
+		return domain.Profile{}, fmt.Errorf("users: profile: %w", err)
+	}
+	pr.Role = domain.Role(role)
+	return pr, nil
+}
+
+// IsForeignUser asks the second documented RLS exception whether id is another organization's user.
+func (p *Postgres) IsForeignUser(ctx context.Context, orgID, id string) (bool, error) {
+	var foreign bool
+	err := tenant.WithTx(ctx, p.pool, orgID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select public.identity_is_foreign_user($1::uuid)`, id).Scan(&foreign)
+	})
+	if err != nil {
+		return false, fmt.Errorf("users: foreign check: %w", err)
+	}
+	return foreign, nil
 }
 
 // Disable marks an account disabled and revokes its sessions in the same transaction, so an open
@@ -204,18 +238,28 @@ func (p *Postgres) Create(ctx context.Context, s app.NewSession) error {
 }
 
 // ByAccessDigest resolves an access token digest; revoked sessions and those of disabled users are not found.
+// The session row names the organization; the user is then read inside that tenant, so row-level
+// security applies to the read.
 func (p *Postgres) ByAccessDigest(ctx context.Context, digest []byte) (app.SessionView, error) {
 	var v app.SessionView
-	var role string
-	err := p.pool.QueryRow(ctx, `select s.id, s.user_id, s.organization_id, u.role, s.access_expires_at
-		from sessions s join users u on u.id = s.user_id
-		where s.access_hash = $1 and s.revoked_at is null and u.disabled_at is null`, digest).
-		Scan(&v.SessionID, &v.UserID, &v.OrganizationID, &role, &v.AccessExpiresAt)
+	err := p.pool.QueryRow(ctx, `select id, user_id, organization_id, access_expires_at
+		from sessions where access_hash = $1 and revoked_at is null`, digest).
+		Scan(&v.SessionID, &v.UserID, &v.OrganizationID, &v.AccessExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return app.SessionView{}, app.ErrNotFound
 	}
 	if err != nil {
 		return app.SessionView{}, fmt.Errorf("sessions: by access: %w", err)
+	}
+	var role string
+	err = tenant.WithTx(ctx, p.pool, v.OrganizationID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select role from users where id = $1 and disabled_at is null`, v.UserID).Scan(&role)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return app.SessionView{}, app.ErrNotFound
+	}
+	if err != nil {
+		return app.SessionView{}, fmt.Errorf("sessions: by access: user: %w", err)
 	}
 	v.Role = domain.Role(role)
 	return v, nil
@@ -257,11 +301,21 @@ func (p *Postgres) Rotate(ctx context.Context, r app.RotateRequest) (app.Session
 	var role string
 	var revoked *time.Time
 	var disabled *time.Time
-	err = tx.QueryRow(ctx, `select s.id, s.user_id, s.organization_id, u.role, s.revoked_at, u.disabled_at
-		from sessions s join users u on u.id = s.user_id where s.id = $1`, sessionID).
-		Scan(&v.SessionID, &v.UserID, &v.OrganizationID, &role, &revoked, &disabled)
+	err = tx.QueryRow(ctx, `select id, user_id, organization_id, revoked_at from sessions where id = $1`, sessionID).
+		Scan(&v.SessionID, &v.UserID, &v.OrganizationID, &revoked)
 	if err != nil {
 		return app.SessionView{}, fmt.Errorf("sessions: read session: %w", err)
+	}
+	// The session row names the tenant; the user is read inside it so row-level security applies.
+	if err := tenant.Bind(ctx, tx, v.OrganizationID); err != nil {
+		return app.SessionView{}, fmt.Errorf("sessions: bind tenant: %w", err)
+	}
+	err = tx.QueryRow(ctx, `select role, disabled_at from users where id = $1`, v.UserID).Scan(&role, &disabled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return app.SessionView{}, app.ErrTokenInvalid
+	}
+	if err != nil {
+		return app.SessionView{}, fmt.Errorf("sessions: read user: %w", err)
 	}
 	if revoked != nil || disabled != nil {
 		return app.SessionView{}, app.ErrTokenInvalid

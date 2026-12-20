@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/app"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/domain"
 	idhttp "github.com/AhmetKoca32/company-scorecard-v2/internal/identity/http"
@@ -51,25 +53,33 @@ func (s *syncBuf) String() string {
 	return s.b.String()
 }
 
+// stack is the application wired as production wires it: the service connects as the runtime role,
+// which row-level security binds. seed and pool are the owner's (the setup tool's identity): seed
+// creates organizations and users, pool runs verification queries that must see every row.
 type stack struct {
-	logs  *syncBuf
-	srv   *httptest.Server
-	store *infra.Postgres
-	pool  *db.Pool
-	org   string
+	logs   *syncBuf
+	srv    *httptest.Server
+	store  *infra.Postgres // runtime role
+	seed   *infra.Postgres // owner
+	pool   *pgxpool.Pool   // owner
+	hasher *infra.Argon2
+	rt     *pgxpool.Pool // runtime role, for tests that run SQL as the application would
+	org    string
 }
 
 func start(t *testing.T) *stack {
 	t.Helper()
 	ctx := t.Context()
-	pool, err := db.Open(ctx, pg.Start(t).URL)
+	inst := pg.Start(t)
+	admin := inst.AdminPool(t)
+	if err := migrate.Up(ctx, admin, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.Open(ctx, inst.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if err := migrate.Up(ctx, pool.Pool, migrations.FS); err != nil {
-		t.Fatal(err)
-	}
 	logs := &syncBuf{}
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	prev := slog.Default()
@@ -82,18 +92,28 @@ func start(t *testing.T) *stack {
 	clk := clock.Real{}
 	dg := infra.NewDigester([]byte("0123456789abcdef0123456789abcdef"))
 	store := infra.NewPostgres(pool.Pool, infra.IDs{}, dg)
-	svc := app.NewService(app.Deps{
+	sink := infra.NewAuditSink(infra.NewAuditLog(eventlog.NewWriter(pool.Pool), dg, clk), 256, 5*time.Second, clk, logger)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = sink.Close(ctx)
+	})
+	seed := infra.NewPostgres(admin, infra.IDs{}, dg)
+	svc, err := app.NewService(app.Deps{
 		Users: store, Throttle: store, Sessions: store,
-		Events: infra.NewAuditLog(eventlog.NewWriter(pool.Pool), dg, clk),
+		Events: infra.NewAuditLog(eventlog.NewWriter(pool.Pool), dg, clk), Audit: sink,
 		Hasher: hasher, Tokens: infra.Tokens{}, Norm: infra.EmailNormalizer{}, Clock: clk, IDs: infra.IDs{}, Log: logger,
 	}, app.Settings{MaxFailures: 5, LockFor: 15 * time.Minute, AccessTTL: 15 * time.Minute, RefreshTTL: 7 * 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := idhttp.New(idhttp.Options{Service: svc, Limiter: ratelimit.New(clk, 1000, time.Minute, 100), Now: clk.Now, Log: logger})
 	mux := http.NewServeMux()
 	h.Routes(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	org, err := store.CreateOrganization(ctx, "Acme")
+	org, err := seed.CreateOrganization(ctx, "Acme")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,12 +122,12 @@ func start(t *testing.T) *stack {
 		t.Fatal(err)
 	}
 	for _, r := range domain.Roles {
-		u := domain.User{OrganizationID: org, Email: string(r) + "@example.com", PasswordHash: hash, Role: r}
-		if err := store.CreateUser(ctx, u); err != nil {
+		u := domain.User{OrganizationID: org, Email: string(r) + "@example.com", Name: "Acme " + string(r), PasswordHash: hash, Role: r}
+		if err := seed.CreateUser(ctx, u); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return &stack{logs: logs, srv: srv, store: store, pool: pool, org: org}
+	return &stack{logs: logs, srv: srv, store: store, seed: seed, pool: admin, hasher: hasher, rt: pool.Pool, org: org}
 }
 
 type session struct {

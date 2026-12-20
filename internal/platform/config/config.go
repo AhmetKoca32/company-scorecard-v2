@@ -39,6 +39,16 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	return cfg, nil
 }
 
+// LoadAdmin reads the owner's connection string (MIGRATE_DATABASE_URL): the role that owns the schema,
+// runs the migrations and serves the setup tool. It is not the runtime role (docs/decisions/0004).
+func LoadAdmin(lookup func(string) (string, bool)) (string, error) {
+	url, ok := lookup("MIGRATE_DATABASE_URL")
+	if !ok || url == "" {
+		return "", fmt.Errorf("%w: MIGRATE_DATABASE_URL", ErrMissing)
+	}
+	return url, nil
+}
+
 // Auth holds the authentication settings (spec 0002). Every threshold is configurable.
 type Auth struct {
 	// LogHMACKey keys the digests of e-mail addresses in the event log and the throttle table.
