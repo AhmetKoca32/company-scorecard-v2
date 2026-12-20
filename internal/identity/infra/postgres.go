@@ -96,14 +96,27 @@ func (p *Postgres) CreateUser(ctx context.Context, u domain.User) error {
 	return fmt.Errorf("users: create: %w", err)
 }
 
-// Disable marks an account disabled.
+// Disable marks an account disabled and revokes its sessions in the same transaction, so an open
+// access token stops working at once instead of at its expiry (review L-1).
 func (p *Postgres) Disable(ctx context.Context, email string) error {
-	tag, err := p.pool.Exec(ctx, `update users set disabled_at = coalesce(disabled_at, now()) where email = $1`, email)
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("users: disable: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var uid string
+	err = tx.QueryRow(ctx, `update users set disabled_at = coalesce(disabled_at, now()) where email = $1 returning id`, email).Scan(&uid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return app.ErrNotFound
+	}
 	if err != nil {
 		return fmt.Errorf("users: disable: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
-		return app.ErrNotFound
+	if _, err := tx.Exec(ctx, `update sessions set revoked_at = now() where user_id = $1 and revoked_at is null`, uid); err != nil {
+		return fmt.Errorf("users: disable: revoke sessions: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("users: disable: commit: %w", err)
 	}
 	return nil
 }
@@ -190,13 +203,13 @@ func (p *Postgres) Create(ctx context.Context, s app.NewSession) error {
 	return tx.Commit(ctx)
 }
 
-// ByAccessDigest resolves an access token digest; revoked sessions are not found.
+// ByAccessDigest resolves an access token digest; revoked sessions and those of disabled users are not found.
 func (p *Postgres) ByAccessDigest(ctx context.Context, digest []byte) (app.SessionView, error) {
 	var v app.SessionView
 	var role string
 	err := p.pool.QueryRow(ctx, `select s.id, s.user_id, s.organization_id, u.role, s.access_expires_at
 		from sessions s join users u on u.id = s.user_id
-		where s.access_hash = $1 and s.revoked_at is null`, digest).
+		where s.access_hash = $1 and s.revoked_at is null and u.disabled_at is null`, digest).
 		Scan(&v.SessionID, &v.UserID, &v.OrganizationID, &role, &v.AccessExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return app.SessionView{}, app.ErrNotFound

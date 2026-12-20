@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import LoginPage, { texts } from "./LoginPage";
+import LoginPage from "./LoginPage";
 
 const sessionBody = {
   access_token: "tok",
@@ -55,9 +55,9 @@ describe("giriş ekranı", () => {
     render(<LoginPage onSuccess={vi.fn()} />);
     await fill(user);
     await user.click(screen.getByRole("button", { name: "Giriş yap" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(texts.invalid);
+    expect(await screen.findByRole("alert")).toHaveTextContent("E-posta ya da parola hatalı. Lütfen kontrol edip tekrar deneyin.");
     expect(screen.getByLabelText("E-posta")).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByLabelText("E-posta")).toHaveAccessibleDescription(texts.invalid);
+    expect(screen.getByLabelText("E-posta")).toHaveAccessibleDescription("E-posta ya da parola hatalı. Lütfen kontrol edip tekrar deneyin.");
     expect(screen.getByRole("button", { name: "Giriş yap" })).toBeEnabled();
   });
 
@@ -68,7 +68,7 @@ describe("giriş ekranı", () => {
     render(<LoginPage onSuccess={vi.fn()} />);
     await fill(user);
     await user.click(screen.getByRole("button", { name: "Giriş yap" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(texts.locked);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Çok fazla başarısız deneme. Hesabınız 15 dakika kilitlendi; sonra tekrar deneyin.");
     const locked = screen.getByRole("button", { name: "Giriş yap (kilitli)" });
     expect(locked).toBeDisabled();
     await act(async () => {
@@ -83,7 +83,7 @@ describe("giriş ekranı", () => {
     render(<LoginPage onSuccess={vi.fn()} />);
     await fill(user);
     await user.click(screen.getByRole("button", { name: "Giriş yap" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(texts.limited);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Kısa sürede çok fazla istek gönderildi. Bir dakika bekleyip tekrar deneyin.");
     expect(screen.getByRole("button", { name: "Giriş yap" })).toBeEnabled();
   });
 
@@ -93,7 +93,7 @@ describe("giriş ekranı", () => {
     render(<LoginPage onSuccess={vi.fn()} />);
     await fill(user);
     await user.click(screen.getByRole("button", { name: "Giriş yap" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(texts.failure);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Bir sorun oluştu. Lütfen biraz sonra tekrar deneyin.");
   });
 
   it("gönderilirken buton devre dışıdır ve çift gönderim tek istek yapar", async () => {

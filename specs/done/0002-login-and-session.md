@@ -1,6 +1,6 @@
 # Spec 0002 — Giriş ve oturum
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0002-plan.md`
 - Self-critique: done
@@ -41,24 +41,24 @@ komutuyla açılır), Google/Microsoft girişi, parola sıfırlama, iki adımlı
 - Kararlar (self-critique): devre dışı kullanıcı giriş yapamaz; e-posta büyük/küçük harfe duyarsız; başarılı giriş sayacı sıfırlar; başarısız giriş ve kilit EventLog'a yazılır; eşzamanlı oturum sınırı yok; asgari parola 12 karakter; giriş sınırı dakikada 10 (IP başına). Review triage'ı: kilit e-posta anahtarıyla uygulanır (hesap varlığı sızmaz), yenileme bilgisi döner, çıkış hemen geçersiz kılar.
 
 ## Acceptance criteria
-- [ ] AC-1 — Doğru e-posta ve parolayla giriş başarılı olur ve giriş yanıtı kullanıcının kurumunu ve rolünü bildirir; dört rolden her birinin kullanıcısı giriş yapabilir.
-- [ ] AC-2 — Kayıtlı olmayan e-posta, yanlış parola ve devre dışı bırakılmış kullanıcı aynı durum kodunu ve aynı mesajı döndürür; kayıtsız e-posta için de parola doğrulaması aynı şekilde çalıştırılır; e-posta büyük/küçük harf farkından (Türkçe noktasız ı dahil, dile bağlı olmadan) etkilenmez.
-- [ ] AC-3 — Boş e-posta ya da parola, geçersiz biçimli e-posta, 254 karakterden uzun e-posta ve 128 karakterden uzun parola istemci hatasıyla reddedilir ve başarısız deneme sayılmaz.
-- [ ] AC-4 — 4 başarısız denemeden sonra doğru parola girişi başarılı olur ve sayacı sıfırlar; 5. başarısız deneme 15 dakika kilitler; kilitliyken doğru parola da reddedilir; kilit sırasındaki denemeler süreyi uzatmaz; süre dolunca giriş yeniden yapılabilir. Kayıtlı olmayan e-posta da 5. denemede aynı kilit yanıtını alır.
-- [ ] AC-5 — Bir IP'den dakikada 10 giriş isteği normal yanıtlanır, 11. istek 429 ve bekleme süresi bilgisi alır; 429 alan istekler kilit sayacını artırmaz; IP yalnızca yapılandırılmış güvenilir ara sunucunun başlığından okunur (güvenilmeyen kaynaktan gelen başlık yok sayılır).
-- [ ] AC-6 — Erişim oturumu 14:59'da geçerli, 15:00'da geçersizdir; eksik, bozuk ya da değiştirilmiş oturum bilgisiyle korumalı bir istek reddedilir.
-- [ ] AC-7 — Yenileme, yeni erişim ve yeni yenileme bilgisi verir; kullanılmış bir yenileme bilgisi tekrar sunulunca o oturumun tamamı iptal edilir; yenileme bilgisi 7 gün sonra, süresi dolmuş ya da geçersizse reddedilir.
-- [ ] AC-8 — Çıkıştan sonra o oturumun erişim ve yenileme bilgisi hemen geçersizdir; kullanıcının başka bir oturumu etkilenmez.
-- [ ] AC-9 — Parola veritabanında Argon2id özetidir (düz metin yok); kurulum komutu 12 karakterden kısa parolayı, çift e-postayı, geçersiz rolü ve olmayan kurumu reddeder ve kullanıcıyı devre dışı bırakabilir; günlük çıktısında parola ya da oturum bilgisi yer almaz.
-- [ ] AC-10 — Başarısız giriş ve kilit olayları (kayıtlı olmayan e-postayla yapılanlar dahil) olay günlüğüne e-postanın kısaltılmış özetiyle yazılır; kayıtta düz e-posta, parola ve oturum bilgisi bulunmaz ve alan uzunluğu sınırlıdır.
-- [ ] AC-11 — Giriş ekranı tasarımdaki durumları yukarıdaki metinlerle gösterir: varsayılan, genel hata, kilitli (buton devre dışı ve "Giriş yap (kilitli)"), 429; gönderilirken buton tekrar gönderilemez; alanlar etiketlidir, klavyeyle tamamlanır ve hata mesajları ekran okuyucuya duyurulur.
+- [x] AC-1 — Doğru e-posta ve parolayla giriş başarılı olur ve giriş yanıtı kullanıcının kurumunu ve rolünü bildirir; dört rolden her birinin kullanıcısı giriş yapabilir.
+- [x] AC-2 — Kayıtlı olmayan e-posta, yanlış parola ve devre dışı bırakılmış kullanıcı aynı durum kodunu ve aynı mesajı döndürür; kayıtsız e-posta için de parola doğrulaması aynı şekilde çalıştırılır; e-posta büyük/küçük harf farkından (Türkçe noktasız ı dahil, dile bağlı olmadan) etkilenmez.
+- [x] AC-3 — Boş e-posta ya da parola, geçersiz biçimli e-posta, 254 karakterden uzun e-posta ve 128 karakterden uzun parola istemci hatasıyla reddedilir ve başarısız deneme sayılmaz.
+- [x] AC-4 — 4 başarısız denemeden sonra doğru parola girişi başarılı olur ve sayacı sıfırlar; 5. başarısız deneme 15 dakika kilitler; kilitliyken doğru parola da reddedilir; kilit sırasındaki denemeler süreyi uzatmaz; süre dolunca giriş yeniden yapılabilir. Kayıtlı olmayan e-posta da 5. denemede aynı kilit yanıtını alır.
+- [x] AC-5 — Bir IP'den dakikada 10 giriş isteği normal yanıtlanır, 11. istek 429 ve bekleme süresi bilgisi alır; 429 alan istekler kilit sayacını artırmaz; IP yalnızca yapılandırılmış güvenilir ara sunucunun başlığından okunur (güvenilmeyen kaynaktan gelen başlık yok sayılır).
+- [x] AC-6 — Erişim oturumu 14:59'da geçerli, 15:00'da geçersizdir; eksik, bozuk ya da değiştirilmiş oturum bilgisiyle korumalı bir istek reddedilir.
+- [x] AC-7 — Yenileme, yeni erişim ve yeni yenileme bilgisi verir; kullanılmış bir yenileme bilgisi tekrar sunulunca o oturumun tamamı iptal edilir; yenileme bilgisi 7 gün sonra, süresi dolmuş ya da geçersizse reddedilir.
+- [x] AC-8 — Çıkıştan sonra o oturumun erişim ve yenileme bilgisi hemen geçersizdir; kullanıcının başka bir oturumu etkilenmez.
+- [x] AC-9 — Parola veritabanında Argon2id özetidir (düz metin yok); kurulum komutu 12 karakterden kısa parolayı, çift e-postayı, geçersiz rolü ve olmayan kurumu reddeder ve kullanıcıyı devre dışı bırakabilir; günlük çıktısında parola ya da oturum bilgisi yer almaz.
+- [x] AC-10 — Başarısız giriş ve kilit olayları (kayıtlı olmayan e-postayla yapılanlar dahil) olay günlüğüne e-postanın kısaltılmış özetiyle yazılır; kayıtta düz e-posta, parola ve oturum bilgisi bulunmaz ve alan uzunluğu sınırlıdır.
+- [x] AC-11 — Giriş ekranı tasarımdaki durumları yukarıdaki metinlerle gösterir: varsayılan, genel hata, kilitli (buton devre dışı ve "Giriş yap (kilitli)"), 429; gönderilirken buton tekrar gönderilemez; alanlar etiketlidir, klavyeyle tamamlanır ve hata mesajları ekran okuyucuya duyurulur.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |

@@ -261,3 +261,92 @@ func TestIntegrationRotateRejectsExpiredAndDisabled(t *testing.T) {
 		t.Fatalf("unknown refresh token, got %v", err)
 	}
 }
+
+// TestIntegrationDisableCutsOpenSessions: disabling an account revokes its sessions at once, and an
+// access token of a disabled user does not resolve even if a session row was missed (review L-1).
+func TestIntegrationDisableCutsOpenSessions(t *testing.T) {
+	e := setup(t)
+	var tk infra.Tokens
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	sid, access, _ := newSession(t, e, tk, now)
+	var email string
+	if err := e.pool.QueryRow(t.Context(), `select u.email from users u join sessions s on s.user_id = u.id where s.id = $1`, sid).Scan(&email); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.ByAccessDigest(t.Context(), tk.Digest(access)); err != nil {
+		t.Fatalf("before disabling the token must resolve: %v", err)
+	}
+	if err := e.st.Disable(t.Context(), email); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.ByAccessDigest(t.Context(), tk.Digest(access)); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("after disabling the token must not resolve, got %v", err)
+	}
+	var revoked bool
+	if err := e.pool.QueryRow(t.Context(), `select revoked_at is not null from sessions where id = $1`, sid).Scan(&revoked); err != nil || !revoked {
+		t.Fatalf("the session must be revoked (%v, %v)", revoked, err)
+	}
+
+	// Belt and braces: an un-revoked session of a disabled user still does not resolve.
+	sid2, access2, _ := newSession(t, e, tk, now.Add(time.Second))
+	if _, err := e.pool.Exec(t.Context(), `update users set disabled_at = now() where id = (select user_id from sessions where id = $1)`, sid2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.ByAccessDigest(t.Context(), tk.Digest(access2)); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("a disabled user's token must not resolve, got %v", err)
+	}
+	if err := e.st.Disable(t.Context(), "nobody@example.com"); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("unknown e-mail: %v", err)
+	}
+}
+
+// TestIntegrationRotateSeesAConcurrentRotation is the deterministic proof of the row lock behind the
+// refresh race (AC-7). Another transaction has already used the token but not yet committed. With
+// `for update` Rotate waits for it and then finds the token used: reuse, the session is revoked.
+// Without the lock Rotate would read the old state, wait only at its own UPDATE, and then win a
+// second time: two winners for one token.
+func TestIntegrationRotateSeesAConcurrentRotation(t *testing.T) {
+	e := setup(t)
+	var tk infra.Tokens
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	sid, _, refresh := newSession(t, e, tk, now)
+	_, nad, _ := tk.New()
+	_, nrd, _ := tk.New()
+	req := app.RotateRequest{OldRefreshDigest: tk.Digest(refresh), NewAccessDigest: nad, NewAccessExpires: now.Add(time.Minute),
+		NewRefreshDigest: nrd, NewRefreshExpiry: now.Add(time.Hour), Now: now}
+
+	other, err := e.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Rollback(context.Background()) }()
+	if _, err := other.Exec(t.Context(), `update refresh_tokens set used_at = $2 where hash = $1`, req.OldRefreshDigest, now); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.st.Rotate(t.Context(), req)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("Rotate returned (%v) while another rotation of the same token was in flight", err)
+	case <-time.After(750 * time.Millisecond):
+	}
+	if err := other.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, app.ErrTokenReused) {
+			t.Fatalf("the second rotation must see the token as used and fail as reuse, got %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Rotate did not finish after the other transaction committed")
+	}
+	var revoked bool
+	if err := e.pool.QueryRow(t.Context(), `select revoked_at is not null from sessions where id = $1`, sid).Scan(&revoked); err != nil || !revoked {
+		t.Fatalf("reuse must revoke the session (%v, %v)", revoked, err)
+	}
+}

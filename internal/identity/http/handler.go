@@ -40,8 +40,11 @@ type Options struct {
 	Limiter        Limiter
 	TrustedProxies []netip.Prefix
 	CookieSecure   bool
-	Now            func() time.Time
-	Log            *slog.Logger
+	// LoginTimeout bounds one login, including the wait for a free password-hash slot; past it the
+	// answer is 503 instead of a request that waits as long as the client does. Default 3 s.
+	LoginTimeout time.Duration
+	Now          func() time.Time
+	Log          *slog.Logger
 }
 
 // Handler serves the auth endpoints.
@@ -51,6 +54,9 @@ type Handler struct{ Options }
 func New(o Options) *Handler {
 	if o.Log == nil {
 		o.Log = slog.Default()
+	}
+	if o.LoginTimeout <= 0 {
+		o.LoginTimeout = 3 * time.Second
 	}
 	if o.Now == nil {
 		o.Now = clock.Real{}.Now
@@ -141,7 +147,9 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, http.StatusBadRequest, "invalid-input", "Invalid request", "The request body is not valid.", 0)
 		return
 	}
-	res, err := h.Service.Login(r.Context(), app.LoginInput{Email: body.Email, Password: body.Password, IP: ip})
+	ctx, cancel := context.WithTimeout(r.Context(), h.LoginTimeout)
+	defer cancel()
+	res, err := h.Service.Login(ctx, app.LoginInput{Email: body.Email, Password: body.Password, IP: ip})
 	var locked *app.LockedError
 	switch {
 	case err == nil:
@@ -157,7 +165,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &locked):
 		secs := int(math.Ceil(locked.Until.Sub(h.Now()).Seconds()))
 		problem.Write(w, http.StatusLocked, "account-locked", "Locked", "Too many failed attempts.", max(secs, 1))
-	case errors.Is(err, app.ErrBusy):
+	case errors.Is(err, app.ErrBusy), errors.Is(err, context.DeadlineExceeded):
 		problem.Write(w, http.StatusServiceUnavailable, "unavailable", "Service unavailable", "", 1)
 	default:
 		h.internalError(w, r, err)

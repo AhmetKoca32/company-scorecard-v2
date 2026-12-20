@@ -195,3 +195,88 @@ func TestVerifyBusyIsNotABadCredential(t *testing.T) {
 		t.Fatal("an overloaded server must not count a failed attempt")
 	}
 }
+
+// TestTimedOutLoginIsNotCounted pins review round 2 (I-5): a login that cannot get a hash slot in time
+// (ErrBusy, the same error a context deadline produces in Argon2.acquire) is neither a failed attempt
+// nor a success: the lock counter, the event log and the sessions stay exactly as they were, for a
+// wrong and for a right password alike.
+func TestTimedOutLoginIsNotCounted(t *testing.T) {
+	r := newRig(t)
+	r.addUser("a@example.com", "right-password-1", domain.RoleOwner, false)
+	for i := 0; i < 2; i++ {
+		if _, err := login(r, "a@example.com", "wrong-password-1"); !errors.Is(err, app.ErrBadCredential) {
+			t.Fatalf("setup attempt %d: %v", i, err)
+		}
+	}
+	failuresBefore := r.throttle.rows[fakeNorm{}.Normalize("a@example.com")].failures
+	eventsBefore, sessionsBefore := len(r.events.list), len(r.sessions.sessions)
+	if failuresBefore != 2 {
+		t.Fatalf("setup: want 2 counted failures, got %d", failuresBefore)
+	}
+
+	r.hasher.failVerif = app.ErrBusy
+	for _, pw := range []string{"wrong-password-1", "right-password-1"} {
+		if _, err := login(r, "a@example.com", pw); !errors.Is(err, app.ErrBusy) {
+			t.Fatalf("%s: want ErrBusy, got %v", pw, err)
+		}
+	}
+	if got := r.throttle.rows[fakeNorm{}.Normalize("a@example.com")].failures; got != failuresBefore {
+		t.Fatalf("a timed-out login moved the failure counter from %d to %d", failuresBefore, got)
+	}
+	if len(r.events.list) != eventsBefore {
+		t.Fatalf("a timed-out login wrote %d event(s)", len(r.events.list)-eventsBefore)
+	}
+	if len(r.sessions.sessions) != sessionsBefore {
+		t.Fatal("a timed-out login must not open a session")
+	}
+
+	r.hasher.failVerif = nil // the next real attempt still counts from where it was
+	if _, err := login(r, "a@example.com", "wrong-password-1"); !errors.Is(err, app.ErrBadCredential) {
+		t.Fatal(err)
+	}
+	if got := r.throttle.rows[fakeNorm{}.Normalize("a@example.com")].failures; got != failuresBefore+1 {
+		t.Fatalf("want %d counted failures, got %d", failuresBefore+1, got)
+	}
+}
+
+// TestSuccessfulLoginResetsTheFailureCounter pins AC-4's "a successful login resets the counter":
+// without the reset, the first failure after a success would already be the fifth and lock.
+func TestSuccessfulLoginResetsTheFailureCounter(t *testing.T) {
+	r := newRig(t)
+	r.addUser("a@example.com", "right-password-1", domain.RoleOwner, false)
+	for i := 0; i < 4; i++ {
+		_, _ = login(r, "a@example.com", "wrong-password-1")
+	}
+	if _, err := login(r, "a@example.com", "right-password-1"); err != nil {
+		t.Fatal(err)
+	}
+	if r.throttle.resets != 1 {
+		t.Fatalf("a success must reset the counter once, got %d resets", r.throttle.resets)
+	}
+	for i := 1; i <= 4; i++ {
+		if _, err := login(r, "a@example.com", "wrong-password-1"); !errors.Is(err, app.ErrBadCredential) {
+			t.Fatalf("failure %d after the success must be a plain bad credential, got %v", i, err)
+		}
+	}
+}
+
+// TestLockCounterIsSharedAcrossEmailCaseVariants: the lock key is the normalized e-mail, so changing
+// the case of the address between attempts cannot dodge the lock.
+func TestLockCounterIsSharedAcrossEmailCaseVariants(t *testing.T) {
+	r := newRig(t)
+	r.addUser("a@example.com", "right-password-1", domain.RoleOwner, false)
+	variants := []string{"A@example.com", "a@EXAMPLE.com", "A@EXAMPLE.COM", "A@Example.COM", "a@example.com"}
+	var err error
+	for _, v := range variants {
+		_, err = login(r, v, "wrong-password-1")
+	}
+	if !isLocked(err) {
+		t.Fatalf("five failures spread over case variants must lock, got %v", err)
+	}
+	if _, err := login(r, "a@example.com", "right-password-1"); !isLocked(err) {
+		t.Fatalf("the lock holds for every spelling, got %v", err)
+	}
+	if len(r.throttle.rows) != 1 {
+		t.Fatalf("one counter row expected, got %d", len(r.throttle.rows))
+	}
+}
