@@ -24,7 +24,7 @@ func readyz(t *testing.T, srv *httptest.Server) (int, string, http.Header) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(res.Body)
 	return res.StatusCode, string(b), res.Header
 }
