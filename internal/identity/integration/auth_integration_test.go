@@ -90,7 +90,7 @@ type session struct {
 	} `json:"user"`
 }
 
-func (s *stack) do(t *testing.T, method, path, bearer string, body any, cookie *http.Cookie) (*http.Response, []byte) {
+func (s *stack) do(t *testing.T, method, path, bearer string, body any, cookie *http.Cookie) (reply, []byte) {
 	t.Helper()
 	var rd bytes.Buffer
 	if body != nil {
@@ -113,14 +113,20 @@ func (s *stack) do(t *testing.T, method, path, bearer string, body any, cookie *
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
 	var out bytes.Buffer
 	_, _ = out.ReadFrom(resp.Body)
-	return resp, out.Bytes()
+	_ = resp.Body.Close()
+	return reply{StatusCode: resp.StatusCode, Cookies: resp.Cookies()}, out.Bytes()
 }
 
-func refreshCookie(resp *http.Response) *http.Cookie {
-	for _, c := range resp.Cookies() {
+// reply is the part of an HTTP response the tests look at, with the body already closed.
+type reply struct {
+	StatusCode int
+	Cookies    []*http.Cookie
+}
+
+func refreshCookie(resp reply) *http.Cookie {
+	for _, c := range resp.Cookies {
 		if c.Name == "refresh_token" {
 			return c
 		}
@@ -169,7 +175,7 @@ func TestIntegrationRefreshReuseRace(t *testing.T) {
 	const n = 8
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var ok []*http.Response
+	var ok []reply
 	var okBodies []session
 	for range n {
 		wg.Add(1)
