@@ -1,0 +1,56 @@
+# Conventions
+
+> Yalnızca gerçek kurallar: her biri araçla zorlanır (tercih) ya da review'da kontrol edilir.
+
+## Language
+- Chat language (interviews, sessions): Turkish
+- Document language (docs/, specs, plans, ADRs, review and verify reports): Turkish
+- Always English (protocol, not prose): ANEW core files, template headings and field labels,
+  `Status:` values (Draft / Approved / In progress / Shipped), `Approved by / on:`, `Source:`.
+- Code identifiers, branch names, commit messages: English (alan sözlüğü: `docs/domain.md`). Kullanıcıya görünen
+  metinler Türkçe ve ileride çeviri gerekirse dil dosyasından gelir.
+- Agent messages (handoff summaries, refusals, `Next:` lines): chat language; command names, file
+  paths and protocol fields verbatim.
+
+## Language & framework versions
+Go 1.24 (`go.mod`: `go 1.24` ya da üstü) · PostgreSQL 16 · Redis 7 · Node 22 LTS · React 18 + TypeScript (`strict`) + Vite.
+Kesin patch sürümleri yürüyen iskelet spec'inin PLAN adımında kilitlenir; kilitlendikten sonra burada güncellenir.
+
+## Naming
+- Go: standart idiom (`gofmt`, `go vet`, `golangci-lint`); dışa açık her şeyin doc yorumu var; paket adları kısa, küçük harf.
+- Veritabanı: `snake_case`, çoğul tablo adları; migration dosyaları numaralı ve yalnızca ileri yönlüdür.
+- TypeScript: `strict` açık, `any` yasak.
+- Durum değerleri tek yerde tanımlı sabitlerdir (`QuoteStatus`, `RevenueLineStatus` …); dağınık string yok.
+- Dallar ve commit biçimi: `docs/git.md`.
+
+## Error handling
+- Hatalar `%w` ile sarılır; domain hataları tiplidir (`ErrQuoteNotFound`, `ErrInvalidTransition` …). `panic` yalnızca programlama hatası içindir.
+- HTTP hata gövdesi **RFC 9457 `application/problem+json`**. İç hata detayı, SQL, yığın izi istemciye gitmez.
+- Kaynak yoksa **ya da başka kiracıya aitse** aynı `404` (varlık sızdırılmaz).
+- Günlük: yapılandırılmış `log/slog`; her istekte `request_id` ve `tenant_id`. Token, parola, e-posta ve tutar günlüğe yazılmaz.
+- Her dış çağrı `context.Context` ile gelir ve zaman aşımı zorunludur.
+
+## Data rules
+- **Para:** `int64` minör birim (kuruş), PostgreSQL `bigint`; `float` hiçbir yerde. Domain'de `Money` tipi. Giriş/gösterim
+  kuruşsuz varsayılır, KDV hariçtir, para birimi kurum ayarıdır.
+- **Dönem:** `Period` tipi (`YYYY-MM`); çeyrek ve yıl ay hedeflerinden türetilir.
+- **Zaman:** `timestamptz`, UTC saklanır; dönem sınırları kurumun saat diliminde (varsayılan `Europe/Istanbul`) hesaplanır.
+  Saat domain'e enjekte edilen `Clock` arayüzünden gelir; `time.Now()` doğrudan çağrılmaz.
+- **Kimlik:** iç kimlik UUID v7; kullanıcıya görünen kimlikler (`TKF-YYYY-NNN`, `İŞ-NNN`) kurum başına sayaçla üretilir.
+- **Silme:** teklif sürümleri, EventLog ve hedef tarihçesi asla güncellenmez/silinmez; diğer kayıtlarda iş kuralı gerektirmedikçe yumuşak silme yok.
+- **Şema:** yalnızca migration dosyalarıyla; elle şema değişikliği yok.
+
+## Known traps
+- Eski döngü değişkeni semantiği — `go.mod` en az `go 1.24` — bootstrap
+- `time.Now()` doğrudan çağrısı — `Clock` arayüzü; gecikme/dönem/token süresi testleri deterministik olur — bootstrap
+- `float` ile para hesabı — `int64` minör birim; eşit taksitte artan kuruş deterministik dağıtılır, toplam sözleşme tutarına eşit kalır (`rapid` ile kanıtlanır) — bootstrap
+- Havuzdaki bağlantıda kalan `app.tenant_id` (RLS yanlış kiracıyı gösterir) — her işlemde `SET LOCAL`, kalıcı `SET` asla — bootstrap
+- Boş liste `null` serileşir ve önyüzü kırar — API'de boş liste `[]` döner — bootstrap
+- İstek bitince açık kalan sorgu/önbellek yazımı — her dış çağrı `ctx` ve zaman aşımıyla — bootstrap
+- Yazan komutun karne önbellek anahtarlarını düşürmeyi unutması (karne eski rakamı gösterir) — geçersiz kılma ayrı testle kanıtlanır (BR-7 zinciri) — bootstrap
+- Dönem sınırı ve saat dilimi (31 Aralık 23:30 UTC = İstanbul'da 1 Ocak) — dönem hesabı kurumun saat diliminde — bootstrap
+- Excel içe aktarma: `=`, `+`, `-`, `@` ile başlayan hücre (formül enjeksiyonu) ve Türkçe ondalık ayracı (`1.234,50`) — etkisizleştir ve kültüre duyarlı ayrıştır — bootstrap
+
+## Enforced by tooling
+`gofmt`, `go vet`, `golangci-lint`, `go build`, `govulncheck` (Go); `tsc --noEmit` (strict), ESLint, `npm audit` (web);
+yasak bağımlılıklar için mimari test (`docs/architecture.md`). Bunlar `scripts/check` içindedir (`scripts/check.conf`); review bunları yeniden tartışmaz.

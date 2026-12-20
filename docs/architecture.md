@@ -1,0 +1,53 @@
+# Architecture
+
+> Kararlaştırılan mimari; temenni değil. Ajanlar planlamadan önce bu dosyayı okur.
+
+## System overview
+Şirket Karnesi, tek bir Go servisi (`cmd/api`) ve ayrı bir React önyüzünden (`web/`) oluşan **modüler monolittir**.
+Backend dikey modüllere ayrılır; her modül kendi içinde `domain / app / infra / http` katmanlarına sahiptir
+(Clean Architecture + hafif CQRS). Veri PostgreSQL'dedir (satır bazlı tenant izolasyonu + Row Level Security);
+Redis yalnızca karne önbelleği içindir. Neden modüler monolit: ekip tek kişi, ürün tek dağıtım birimi yeter;
+sınırlar yine de modül düzeyinde zorlanır, böylece ileride ayrılabilir.
+
+**Stack:** Go 1.24 (`net/http` + `chi`) · PostgreSQL 16 (`pgx` + `sqlc`) · Redis 7 · React 18 + TypeScript + Vite ·
+OpenTelemetry + Grafana · k6 · Docker Compose (yerel ve test altyapısı).
+
+## Modules / components and ownership
+
+| Module | Single responsibility | Owns |
+|---|---|---|
+| `identity` | Kurum, kullanıcı, rol, oturum, tenant çözümleme | Organization, User, oturum/token |
+| `quotes` | Teklif yaşam döngüsü, revizyon zinciri, kazanma | Customer, Quote, QuoteRevision |
+| `jobs` | İş, gelir planı satırları, tahsilat | Job, RevenueLine |
+| `expenses` | Gider ve tekrar kuralı | Expense |
+| `targets` | Hedef ve değişiklik tarihçesi | Target |
+| `scorecard` | Karne okuma modeli + Redis önbelleği (yalnız okur) | — (görünümler) |
+| `publicquote` | Token'lı anonim teklif görüntüleme/onay yüzeyi | Public token (özet), onay kaydı |
+| `platform` | Ortak altyapı: db, telemetry, eventlog, ratelimit, config | EventLog |
+| `web/` | React uygulaması (6 ekran + public onay sayfası) | — |
+
+Dizin düzeni: `cmd/api/` · `internal/<modül>/{domain,app,infra,http}/` · `web/`.
+
+## Communication rules
+- Modüller birbirinin **`app` arayüzü ya da olaylar** üzerinden konuşur; başka modülün `domain/infra/http` paketine doğrudan erişmez.
+- CQRS: her komut/sorgu kendi tipi ve işleyicisi olan bir fonksiyondur; kütüphane yok. Pipeline (middleware zinciri):
+  doğrulama → yetki (RBAC) → tenant bağlama → telemetri → (yalnız sorgularda) önbellek.
+- `scorecard` yazmaz; sorgu/görünüm okur. Önbellek geçersiz kılma, yazan komutun sonunda olayla tetiklenir.
+- `web/` backend ile yalnızca REST ile konuşur.
+- **Tenant izolasyonu iki katmanlıdır:** her tabloda `tenant_id` + her sorguda zorunlu tenant koşulu + PostgreSQL RLS
+  (işlem başına `SET LOCAL app.tenant_id`). Başka kiracının kaydı **404** döner.
+
+## Forbidden dependencies (make them testable)
+Her madde `scripts/check` içindeki mimari testle (`internal/arch`) doğrulanır; ihlal check'i kırar.
+1. `internal/*/domain` yalnızca Go standart kütüphanesini içe aktarır (veritabanı, HTTP, Redis, üçüncü taraf yok).
+2. `internal/*/app` yalnızca kendi modülünün `domain`'ini ve kendi tanımladığı portları içe aktarır; `infra`'yı asla.
+3. `infra` portları uygular; `http` yalnızca `app`'i çağırır.
+4. Bir modül başka modülün `domain`, `infra` ya da `http` paketini içe aktaramaz.
+5. **`publicquote`, `identity`'yi içe aktaramaz** (token ile erişir; JWT yok). Kimlik sınırı yapısaldır.
+6. `scorecard` yazma yapan hiçbir `app` komutunu çağıramaz.
+7. `web/`, backend kodunu içe aktarmaz; sözleşme REST'tir.
+Üçüncü taraf kütüphane politikası: `docs/security.md`, "Dependencies".
+
+## Deliberately out of scope
+Mikroservis ayrımı, olay veriyolu/kuyruk altyapısı, muhasebe entegrasyonu, çoklu para birimi, teklif PDF üretimi,
+dış API, kurumsal SSO (v2), on-prem dağıtım, mobil uygulama (v1'de yalnız karne ekranı telefonda okunur olmalı).

@@ -1,0 +1,2317 @@
+#!/bin/sh
+# ANEW selftest — proves that scripts/check, scripts/doctor, scripts/residue, scripts/status, scripts/gate, scripts/adopt, scripts/upgrade and scripts/number
+# behave as documented.
+# Every scenario runs in a throwaway copy of this workspace in a temp dir OUTSIDE the repo
+# (docs/testing.md, Evidence policy), asserts on the real output and exit code, and is deleted.
+# Exit 0 = all scenarios pass, exit 1 = at least one failed. Through scripts/ci it runs when its
+# input (INPUT below) changed against the comparison base (spec 0024); run directly, always.
+# --input: prints INPUT (a marker line, then one pathspec per line) and exits — scripts/ci reads it.
+set -u
+# INPUT (spec 0024): every workspace file the selftest copies or reads — the one definition. The
+# fixtures below are built from it; scripts/ci compares it with the comparison base. A new read of
+# a workspace file outside it is added here (and to the direct-read table in the INPUT case).
+INPUT='AGENTS.md README.md CHANGELOG.md .anew-version .gitattributes .gitignore .github docs workflows
+prompts scripts adapters specs/TEMPLATE.md specs/TEMPLATE-mini.md specs/backlog.md
+specs/active/README.md specs/done/README.md specs/plans/README.md specs/plans/TEMPLATE.md .anew-dev/README.md'
+case "${1:-}" in
+  --input) echo "# anew selftest input"; for p in $INPUT; do echo "$p"; done; exit 0 ;;
+  "") ;;
+  *) echo "usage: scripts/selftest [--input]" >&2; exit 2 ;;
+esac
+# Hermetic (spec 0021): git's repository variables — exported to hooks in a linked worktree — would
+# point every fixture command at the caller's repository; the host and ANEW variables would steer
+# doctor. All cleared before anything else. Then: no selftest inside a selftest.
+for v in $(git rev-parse --local-env-vars 2>/dev/null) GIT_WORK_TREE; do unset "$v"; done
+unset ANEW_BASE_REF ANEW_TARGET_REF ANEW_DESCRIPTION_FILE ANEW_SELFTEST GITHUB_BASE_REF GITHUB_EVENT_PATH \
+  CI_MERGE_REQUEST_TARGET_BRANCH_NAME BITBUCKET_PR_DESTINATION_BRANCH SYSTEM_PULLREQUEST_TARGETBRANCH
+if [ -n "${ANEW_SELFTEST_ACTIVE:-}" ]; then echo "selftest: selftest inside selftest — refused" >&2; exit 2; fi
+ANEW_SELFTEST_ACTIVE=1; export ANEW_SELFTEST_ACTIVE
+case $0 in */*) _d=${0%/*} ;; *) _d=. ;; esac
+ROOT=$(CDPATH= cd -- "$_d/.." && pwd)
+passed=0
+failed=0
+tmpl_ver=0; tmpl_scan=0   # the template-only checks that ran (AC-8 of spec 0024); never from the caller
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/anew-selftest.XXXXXX") || { echo "selftest: mktemp failed" >&2; exit 1; }
+trap 'rm -rf "$TMP"' EXIT INT TERM
+
+# --- assertions on the last run: $out (stdout+stderr) and $rc ---
+run()    { out=$("$@" 2>&1); rc=$?; }
+report() { if [ "$1" -eq 0 ]; then passed=$((passed + 1)); echo "ok    $2"
+           else failed=$((failed + 1)); echo "FAIL  $2"; printf '%s\n' "$out" | sed 's/^/      | /'; fi; }
+exits()  { [ "$rc" -eq "$1" ]; report $? "$2 (exit $1)"; }
+# has/hasnt: does $out hold the text $1, as grep -F would find it in a line — with the shell's own
+# matching, no process (spec 0025). A pattern with a line break is refused: grep -F would read it as
+# several patterns. NL holds one line break.
+NL='
+'
+has()    { case $1 in *"$NL"*) report 1 "$2 — a pattern with a line break is refused (has/hasnt)"; return ;; esac; case $out in *"$1"*) report 0 "$2" ;; *) report 1 "$2" ;; esac; }
+hasnt()  { case $1 in *"$NL"*) report 1 "$2 — a pattern with a line break is refused (has/hasnt)"; return ;; esac; case $out in *"$1"*) report 1 "$2" ;; *) report 0 "$2" ;; esac; }
+
+# --- scripts/check: a bare copy of the script with a conf per scenario ---
+C="$TMP/check"
+mkdir -p "$C/scripts"
+cp "$ROOT/scripts/check" "$C/scripts/check"
+conf() { printf '%s\n' "$@" > "$C/scripts/check.conf"; }
+check() { run sh "$C/scripts/check" "$@"; }
+
+echo "== scripts/check =="
+check
+exits 1 "no check.conf → refuses";                has "no scripts/check.conf yet" "no check.conf → says so"
+conf '# only a comment'
+check
+exits 0 "conf without steps → greenfield no-op";  has "greenfield no-op" "no-op is named"
+printf '   \n\t\n\r\n  # indented comment\n' > "$C/scripts/check.conf"
+check
+has "greenfield no-op" "whitespace-only lines, a CR line and an indented comment are not steps"
+hasnt "CHECK GREEN" "… and never count as a green step"
+printf '\302\240\n' > "$C/scripts/check.conf"   # a no-break space: not ASCII whitespace
+check
+hasnt "greenfield no-op" "a non-ASCII space line is a step in every shell (as for doctor and residue)"
+conf 'compile [fast]: echo compile ran' 'unit [fast]: echo unit ran' 'e2e: echo e2e ran'
+check --fast
+exits 0 "--fast, tagged conf";                    has "CHECK GREEN (fast, 2 steps" "--fast runs only [fast] steps"
+has "skip  e2e (full only)" "--fast names the skipped step";  hasnt "e2e ran" "--fast does not run untagged steps"
+has "==> unit" "tag is stripped from the displayed name";     hasnt "==> unit [fast]" "tag never shown as part of the name"
+check
+exits 0 "full, tagged conf";                      has "CHECK GREEN (full, 3 steps" "full runs every step"
+conf 'compile: echo compile ran' 'e2e: echo e2e ran'
+check --fast
+has "CHECK GREEN (fast = full: no steps tagged fast, 2 steps" "--fast on an untagged conf runs all and says so"
+conf 'compile: echo compile ran' 'unit: echo unit; exit 3' 'after: echo after ran'
+check
+exits 1 "red step fails the run";                 has "CHECK FAILED (full) at step: unit" "failure names profile and step"
+hasnt "after ran" "fail fast: later steps do not run"
+conf 'unit [fast]: exit 3'
+check --fast
+exits 1 "red fast step";                          has "CHECK FAILED (fast) at step: unit" "fast failure names the profile"
+check --fsat
+exits 2 "unknown argument";                       has "usage:" "unknown argument prints usage"
+check --fast extra
+exits 2 "extra argument";                         hasnt "==>" "a bad invocation runs nothing"
+conf 'first: echo first ran' 'greedy: cat > /dev/null; echo greedy ran' 'second: echo second ran'
+check
+has "second ran" "a step reading stdin cannot swallow the rest of check.conf"
+has "CHECK GREEN (full, 3 steps" "every step after a stdin reader still counts"
+# Durations: asserted present, never their value.
+matches() { printf '%s\n' "$out" | grep -qE -- "$1"; report $? "$2"; }
+conf 'compile [fast]: echo compile ran' 'unit: exit 3'
+check --fast
+matches '^<== compile \([0-9]+ s\)$' "each step reports its duration"
+matches '^CHECK GREEN \(fast, 1 steps, [0-9]+ s\)$' "the green line carries the total duration"
+check
+matches '^<== unit \([0-9]+ s\)$' "a failing step still reports its duration"
+mkdir -p "$TMP/nodate"; printf '#!/bin/sh\necho unknown\n' > "$TMP/nodate/date"; chmod +x "$TMP/nodate/date"
+run env PATH="$TMP/nodate:$PATH" sh "$C/scripts/check" --fast
+matches '^CHECK GREEN \(fast, 1 steps\)$' "no usable clock: times are left out, the run still counts"
+
+# Prerequisites (requires <step>: <command>): evaluated before step 1, once per distinct command.
+conf 'compile [fast]: echo compile ran' 'e2e: echo e2e ran'
+check
+hasnt "prerequisite" "no requires line → no prerequisite output (unchanged behavior)"
+conf 'compile [fast]: echo compile ran' 'unit [fast]: echo unit ran' 'e2e: echo e2e ran' \
+     'requires compile: echo met-output; true' 'requires e2e: echo miss""ing-runtime-text; exit 4'
+check
+exits 1 "unmet prerequisite fails check"
+hasnt "compile ran" "unmet prerequisite on the last step: not even the first step runs"
+hasnt "==>" "… no step marker at all";            hasnt "CHECK GREEN" "… and no green line"
+has "CHECK FAILED (full) prerequisite not met: echo miss\"\"ing-runtime-text; exit 4 (steps: e2e)" "failure names command and step"
+has "environment gap, see prompts/recovery/environment-gap.md (R-13)" "failure points at R-13"
+has "missing-runtime-text" "an unmet prerequisite shows its output"
+has "ok    prerequisite: echo met-output; true (steps: compile)" "a met prerequisite is one ok line"
+printf '%s\n' "$out" | grep -qx 'met-output'; [ $? -ne 0 ]; report $? "a met prerequisite's output is not printed"
+check --fast
+exits 0 "--fast ignores prerequisites of full-only steps"; has "CHECK GREEN (fast, 2 steps" "… and runs the fast steps"
+conf 'a: echo a ran' 'requires a: no-such-cmd-anew'
+check
+exits 1 "missing prerequisite command → not met";  has "not found" "… with the shell's error text"
+has "CHECK FAILED (full) prerequisite not met: no-such-cmd-anew" "… reported, check does not abort"
+conf 'a: echo a ran' 'requires b: true'
+check
+exits 1 "requires naming no step fails check";     has "requires names no step: b" "… and names it"
+: > "$TMP/req-count"
+conf 'a [fast]: true' 'b: true' 'c: true' "requires a: echo x >> '$TMP/req-count'" \
+     "requires b: echo x >> '$TMP/req-count'" "requires c: echo x >> '$TMP/req-count'"
+check
+exits 0 "shared prerequisite, met";                has "(steps: a, b, c)" "… listed once for all its steps"
+[ "$(wc -l < "$TMP/req-count" | tr -d ' ')" -eq 1 ]; report $? "a prerequisite on three steps runs once per check run"
+conf 'a: true' 'requires a: true' 'requires a: true'
+check;             has "ok    prerequisite: true (steps: a)" "the same requires line twice lists its step once"
+conf 'a: echo a ran' 'requires a:'
+check
+exits 1 "requires with an empty command fails check"; has "CHECK FAILED (full) requires has no command: a" "… and says so"
+hasnt "a ran" "… before any step"
+conf 'a: echo a ran' 'requires a: # runtime to be decided'
+check
+exits 1 "a comment-only prerequisite command fails check"; has "requires has no command: a" "… as no command"
+conf 'a: echo a ran' 'requires : true'
+check;             has "requires names no step: (empty)" "an empty step name is shown as (empty)"
+conf 'a: echo a ran' 'requires a'
+check
+exits 1 "requires line without ':' fails check";  has "requires line has no ':': requires a" "… as a conf error"
+hasnt "environment gap" "… not as an environment gap"
+printf 'requires\fx: echo ff ran\n' > "$C/scripts/check.conf"
+check;             has "ff ran" "only a space or tab after 'requires' makes a requires line (as in doctor and residue)"
+printf 'a: echo a ran\r\nrequires a: true\r\n' > "$C/scripts/check.conf"
+check
+exits 0 "CRLF conf with a requires line";         has "ok    prerequisite: true (steps: a)" "… pairs step and prerequisite"
+
+# --- scripts/residue: same bare copy. Assertions never require an idle machine: they look for
+# this run's own marker, so another process starting meanwhile cannot make them flaky.
+cp "$ROOT/scripts/residue" "$C/scripts/residue"
+residue() { run env ANEW_RESIDUE_SETTLE=1 ANEW_RESIDUE_MB=1000000 sh "$C/scripts/residue" "$@"; }
+LEAK=anew-residue-leak-$$
+
+echo "== scripts/residue =="
+residue --fsat
+exits 2 "residue: unknown argument";             has "usage:" "residue: prints usage"
+printf '# only a comment\n\n  # indented\n \r\n' > "$C/scripts/check.conf"
+residue
+exits 0 "residue: conf without steps";           has "RESIDUE NOT MEASURED (full)" "no steps → not measured, never clean"
+hasnt "baseline: " "no steps → nothing is measured"
+conf '# a prerequisite alone' 'requires unit: true'
+residue
+has "RESIDUE NOT MEASURED (full)" "residue: a requires line is not a step"
+printf 'requires\fx: true\n' > "$C/scripts/check.conf"
+residue
+hasnt "RESIDUE NOT MEASURED" "residue: only a space or tab after 'requires' makes a requires line (as in check)"
+conf 'unit [fast]: exit 3'
+residue
+exits 1 "residue: red check";                    has "RESIDUE TEST ABORTED (full): check failed in run 1" "red check aborts the residue test"
+conf "unit [fast]: sh -c 'sleep 1; :' $LEAK" "e2e: echo e2e ran"
+residue --fast
+has "baseline: " "residue: measures a baseline";   has "after run 2: " "residue: measures after both runs"
+has "==> run 2/2: ./scripts/check --fast" "residue --fast runs the fast profile twice"; hasnt "e2e ran" "residue --fast skips full-only steps"
+if printf '%s\n' "$out" | grep '^  survivor  ' | grep -qF "$LEAK"; then report 1 "a step that waits for its child leaves no survivor"
+else report 0 "a step that waits for its child leaves no survivor"; fi
+# The scenario processes below write their pid and are stopped afterwards: the selftest itself
+# leaves nothing running. Each one also ends on its own after ~30 s, should a kill miss it.
+LIVE='echo $$ >> "$1"; i=0; while [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done'
+conf "unit: echo unit ran" "server: sh -c '$LIVE' $LEAK '$TMP/leak.pid' >/dev/null 2>&1 &"
+residue
+kill $(cat "$TMP/leak.pid" 2>/dev/null) 2>/dev/null
+exits 1 "residue: leaked process";               has "RESIDUE FOUND (full)" "leak is reported"
+has "$LEAK" "the survivor is named with its command line"
+if printf '%s\n' "$out" | grep '^  survivor  ' | grep -F "$LEAK" | grep -qF '(parent '; then report 0 "the survivor names its parent"
+else report 1 "the survivor names its parent"; fi
+# A process started meanwhile by something outside check — here a watcher started before the
+# baseline, not an ancestor of the test — is not check's: listed with its parent, never failing.
+GO="$TMP/go"; FOREIGN_MARK=anew-residue-foreign-$$
+( while [ ! -f "$GO" ]; do sleep 1; done; sh -c "$LIVE" "$FOREIGN_MARK" "$TMP/foreign.pid" & wait ) &
+WATCH=$!
+conf "unit: touch '$GO' && sleep 3"
+residue
+kill "$WATCH" $(cat "$TMP/foreign.pid" 2>/dev/null) 2>/dev/null
+exits 0 "residue: a process from outside check does not fail it"; has "RESIDUE CLEAN (full, 2 runs)" "… the verdict is clean"
+if printf '%s\n' "$out" | grep '^  not from check  ' | grep -F "$FOREIGN_MARK" | grep -qF '(parent '; then report 0 "… and it is listed as not from check, with its parent"
+else report 1 "… and it is listed as not from check, with its parent"; fi
+# The POSIX path on any machine: a fake uname and ps (pid, ppid, args). After the baseline, a
+# kernel thread appears (never a survivor) and, on request, a zombie (always one), a process whose
+# parent is a live baseline process (not from check), and orphans: one handed to init, one whose
+# parent is a new process whose own parent is gone (both check's).
+mkdir -p "$TMP/fakeps"
+printf '#!/bin/sh\necho Linux\n' > "$TMP/fakeps/uname"
+cat > "$TMP/fakeps/ps" <<'EOF2'
+#!/bin/sh
+n=$(($(cat "$PSCOUNT" 2>/dev/null || echo 0) + 1)); echo "$n" > "$PSCOUNT"
+echo "    1     0 /sbin/init"
+echo "  100     1 /usr/bin/anew-other-session"
+[ "$n" -gt 2 ] || exit 0
+echo " 4242     2 [kworker/0:1-events]"
+[ -z "${ZOMBIE:-}" ] || echo " 4243     1 [anew-zombie] <defunct>"
+[ -z "${FOREIGN:-}" ] || echo " 4244   100 anew-foreign --flag"
+[ -z "${ORPHANS:-}" ] || { echo " 4245     1 anew-orphan"; echo " 4246  4247 anew-child"; echo " 4247  9999 anew-parent-gone"; }
+EOF2
+chmod +x "$TMP/fakeps/uname" "$TMP/fakeps/ps"
+conf 'unit [fast]: echo unit ran'
+fakeps() { rm -f "$TMP/fakeps/count"; run env PATH="$TMP/fakeps:$PATH" PSCOUNT="$TMP/fakeps/count" "$@" \
+             ANEW_RESIDUE_SETTLE=1 ANEW_RESIDUE_MB=1000000 sh "$C/scripts/residue" --fast; }
+fakeps
+exits 0 "residue: a kernel thread is not a survivor"; hasnt "kworker" "kernel threads are never listed"
+fakeps ZOMBIE=1
+exits 1 "residue: a zombie is a survivor";       has "[anew-zombie] <defunct>" "the zombie is named"
+fakeps FOREIGN=1
+exits 0 "residue: a child of a live baseline process is not check's"
+has "  not from check  4244  anew-foreign --flag  (parent 100 anew-other-session)" "… listed with its parent"
+has "0 survivor(s), 1 not from check" "… counted apart";  hasnt "  survivor  4244" "… never as a survivor"
+fakeps FOREIGN=1 ORPHANS=1
+exits 1 "residue: orphans are check's"
+has "  survivor  4245  anew-orphan  (parent 1 init)" "an orphan handed to init is a survivor"
+has "  survivor  4247  anew-parent-gone  (parent 9999 gone)" "a process whose parent is gone is a survivor"
+has "  survivor  4246  anew-child  (parent 4247 anew-parent-gone)" "a child of an orphan is a survivor too"
+has "  not from check  4244" "… while the other session's process stays not from check"
+# Memory is reported, never judged: a fake Darwin with vm_stat whose free pages halve after the
+# baseline drops ~3.9 GB, over a 512 MB tolerance, with nothing of check's left.
+mkdir -p "$TMP/fakemac"
+printf '#!/bin/sh\necho Darwin\n' > "$TMP/fakemac/uname"
+cat > "$TMP/fakemac/vm_stat" <<'EOF2'
+#!/bin/sh
+n=$(($(cat "$VMCOUNT" 2>/dev/null || echo 0) + 1)); echo "$n" > "$VMCOUNT"
+echo "Mach Virtual Memory Statistics: (page size of 4096 bytes)"
+if [ "$n" -gt 2 ]; then echo "Pages free:                     1000000."; else echo "Pages free:                     2000000."; fi
+EOF2
+cp "$TMP/fakeps/ps" "$TMP/fakemac/ps"
+chmod +x "$TMP/fakemac/uname" "$TMP/fakemac/vm_stat" "$TMP/fakemac/ps"
+rm -f "$TMP/fakemac/count" "$TMP/fakemac/vmcount"
+run env PATH="$TMP/fakemac:$PATH" PSCOUNT="$TMP/fakemac/count" VMCOUNT="$TMP/fakemac/vmcount" \
+  ANEW_RESIDUE_SETTLE=1 ANEW_RESIDUE_MB=512 sh "$C/scripts/residue" --fast
+exits 0 "residue: a memory drop alone does not fail it"
+has "over the 512 MB tolerance (informational" "… it is reported as informational"
+has "RESIDUE CLEAN (fast, 2 runs)" "… and the verdict is clean"
+# The Windows path on any machine: a fake uname, powershell.exe (pid, ppid, creation time, name,
+# command) and MSYS ps -el. Baseline: claude.exe 500; MSYS bash 550 (msys 50) and, under it, bash
+# 600 (msys 60) of another session. After the baseline 550 exits, so 600's MSYS parent becomes 1:
+# it must keep its identity (not new, not a survivor). On request: an orphan whose parent is gone
+# and one whose parent pid was reused by a younger process (check's), a native child of claude.exe
+# and an MSYS child (msys 90, a status letter before its PID) whose Windows parent id is a dead
+# exec stub while its MSYS parent is bash 600 (both not from check).
+mkdir -p "$TMP/fakewin"
+printf '#!/bin/sh\necho MINGW64_NT-10.0-19045\n' > "$TMP/fakewin/uname"
+cat > "$TMP/fakewin/powershell.exe" <<'EOF2'
+#!/bin/sh
+n=$(($(cat "$PSCOUNT" 2>/dev/null || echo 0) + 1)); echo "$n" > "$PSCOUNT"
+t=$(printf '\t')
+echo "MEM${t}8000"
+echo "4${t}0${t}${t}System${t}System"
+echo "500${t}4${t}20260101000000001${t}claude.exe${t}claude.exe"
+echo "960${t}4${t}20260101000000020${t}x.exe${t}x.exe reuser"
+[ "$n" -gt 2 ] || echo "550${t}500${t}20260101000000002${t}bash.exe${t}bash.exe"
+echo "600${t}550${t}20260101000000003${t}bash.exe${t}bash.exe other-session"
+[ "$n" -gt 2 ] || exit 0
+[ -z "${ORPHANS:-}" ] || { echo "700${t}777${t}20260101000000010${t}sleep.exe${t}sleep.exe anew-win-orphan"
+                           echo "950${t}960${t}20260101000000005${t}x.exe${t}x.exe anew-win-reused"; }
+[ -z "${NATIVE:-}" ] || echo "800${t}500${t}20260101000000011${t}dotnet.exe${t}dotnet.exe anew-win-foreign"
+[ -z "${OTHERS:-}" ] || { echo "800${t}500${t}20260101000000011${t}dotnet.exe${t}dotnet.exe anew-win-foreign"
+                          echo "900${t}901${t}20260101000000012${t}tail.exe${t}tail.exe anew-win-repaired"; }
+EOF2
+cat > "$TMP/fakewin/ps" <<'EOF2'
+#!/bin/sh
+[ -z "${NOPS:-}" ] || exit 1
+n=$(($(cat "$MSYSCOUNT" 2>/dev/null || echo 0) + 1)); echo "$n" > "$MSYSCOUNT"
+echo "      PID    PPID    PGID     WINPID   TTY         UID    STIME COMMAND"
+if [ "$n" -gt 2 ]; then
+  echo "       60       1      60        600  cons0     197609   Oct 28 /usr/bin/bash"
+  echo "S      90      60      90        900  cons0     197609 10:00:01 /usr/bin/tail"
+else
+  echo "       50       1      50        550  cons0     197609   Oct 28 /usr/bin/bash"
+  echo "       60      50      60        600  cons0     197609   Oct 28 /usr/bin/bash"
+fi
+EOF2
+chmod +x "$TMP/fakewin/uname" "$TMP/fakewin/powershell.exe" "$TMP/fakewin/ps"
+fakewin() { rm -f "$TMP/fakewin/count" "$TMP/fakewin/msyscount"
+            run env PATH="$TMP/fakewin:$PATH" PSCOUNT="$TMP/fakewin/count" MSYSCOUNT="$TMP/fakewin/msyscount" "$@" \
+              ANEW_RESIDUE_SETTLE=1 ANEW_RESIDUE_MB=1000000 sh "$C/scripts/residue" --fast; }
+fakewin
+exits 0 "residue (Windows): a process whose MSYS parent exits keeps its identity"; hasnt "  600  " "… and is never listed"
+fakewin OTHERS=1
+exits 0 "residue (Windows): processes from outside check do not fail it"
+has "  not from check  800  dotnet.exe anew-win-foreign  (parent 500 claude.exe)" "… a native child of a baseline process"
+has "  not from check  900  tail.exe anew-win-repaired  (parent 600 bash.exe)" "… an MSYS child behind a dead exec stub (status letter read past)"
+fakewin ORPHANS=1
+exits 1 "residue (Windows): orphans are check's"
+has "  survivor  700  sleep.exe anew-win-orphan  (parent 777 gone)" "… a process whose parent is gone"
+has "  survivor  950  x.exe anew-win-reused  (parent 960 gone)" "… a process whose parent pid was reused by a younger process"
+fakewin NOPS=1 NATIVE=1
+exits 0 "residue (Windows): no MSYS ps still measures"; has "  not from check  800" "… and still attributes"
+
+# --- scripts/doctor: a git-initialised copy of the ANEW core only, reset between scenarios ---
+# Only what doctor reads: no application code, and no real specs or plans (a project's own specs
+# would collide with the scenarios) — so the selftest behaves the same in the template and in
+# every bootstrapped project.
+W="$TMP/ws"
+mkdir -p "$W"
+( cd "$ROOT" && git ls-files --cached --others --exclude-standard -- $INPUT ) \
+  | grep -E '^(AGENTS\.md|README\.md|\.anew-version|docs/|workflows/|prompts/|scripts/|adapters/|specs/(TEMPLATE[^/]*\.md|(active|done|plans)/README\.md|plans/TEMPLATE\.md)$)' \
+  | ( cd "$ROOT" && tar -cf - -T - ) | ( cd "$W" && tar -xf - )
+git -C "$W" init -q
+git -C "$W" config core.autocrlf false   # the fixture is throwaway: no line-ending conversion noise
+git -C "$W" config core.safecrlf false
+# The base runs under the four human gates (spec 0019, plan check H-1, L-1): the Approvals line is
+# replaced, or added, so every case below behaves as before; "auto gates" sets the rule per case.
+if grep -q '^\*\*Approvals:' "$W/AGENTS.md"; then sed 's/^\*\*Approvals:.*/**Approvals: human**/' "$W/AGENTS.md" > "$W/.a"
+else { cat "$W/AGENTS.md"; echo '**Approvals: human**'; } > "$W/.a"; fi
+mv "$W/.a" "$W/AGENTS.md"
+git -C "$W" add -A
+git -C "$W" -c user.name=selftest -c user.email=selftest@example.invalid commit -qm fixture
+BASE=$(git -C "$W" rev-parse HEAD)
+reset()  { git -C "$W" reset -q --hard "$BASE"; git -C "$W" clean -qfdx; }
+commit() { git -C "$W" add -A; git -C "$W" -c user.name=selftest -c user.email=selftest@example.invalid commit -qm "$1"; }
+put()    { _pd=$W/$1; mkdir -p "${_pd%/*}"; f=$1; shift; printf '%s\n' "$@" > "$W/$f"; }
+# CI's base-ref and event variables would point doctor at refs and a payload the fixture doesn't
+# have; doctor_pr <payload> sets the event payload on purpose.
+doctor() { run sh -c 'unset ANEW_TARGET_REF ANEW_BASE_REF GITHUB_BASE_REF GITHUB_EVENT_PATH; exec sh "$0" "$@"' "$W/scripts/doctor" "$@"; }
+doctor_pr() { run sh -c 'unset ANEW_TARGET_REF ANEW_BASE_REF GITHUB_BASE_REF; GITHUB_EVENT_PATH=$1; export GITHUB_EVENT_PATH; shift; exec sh "$0" "$@"' "$W/scripts/doctor" "$@"; }
+
+echo "== scripts/doctor =="
+doctor
+exits 0 "clean workspace";                        has "== result: 0 fail" "clean workspace has no failures"
+hasnt "repository clone" "clean workspace: no clone warning"; hasnt "evidence directory" "clean workspace: no evidence warning"
+
+reset; put scripts/check.conf '# step: commented out until code exists' '  # indented' '   '
+doctor;            has "WARN  scripts/check.conf has no steps" "a conf without steps is reported"
+put scripts/check.conf 'unit [fast]: echo unit ran'
+doctor;            hasnt "check.conf has no steps" "a conf with a step is fine"
+has "ok    verification contract configured" "… and reported as configured"
+hasnt "prerequisite" "no requires line → no prerequisite output";  hasnt "profile fast" "… and no profile verdict"
+put scripts/check.conf 'requires unit: true'
+doctor;            has "WARN  scripts/check.conf has no steps" "a requires line is not a step"
+
+# Prerequisites: reported per command and as a per-profile verdict; WARN in every mode.
+reset; put scripts/check.conf 'compile [fast]: true' 'e2e: true' 'requires compile: true' \
+  'requires e2e: echo runtime-miss""ing-text; exit 4'
+doctor;            exits 0 "unmet prerequisite only warns"
+has "ok    prerequisite met: true (steps: compile)" "a met prerequisite is an ok line naming its step"
+has "WARN  prerequisite not met: echo runtime-miss\"\"ing-text; exit 4 (steps: e2e)" "an unmet one is a WARN naming step and command"
+has "runtime-missing-text" "… with the command's output"
+has "ok    profile fast: runnable on this machine" "unmet on a full-only step: fast stays runnable"
+has "WARN  profile full: not runnable on this machine (steps: e2e)" "… full is not runnable, naming the step"
+doctor --strict;   exits 0 "unmet prerequisite under --strict still only warns"
+has "WARN  prerequisite not met" "… as a WARN, not a FAIL"
+put scripts/check.conf 'compile [fast]: true' 'e2e: true' 'requires compile: exit 1'
+doctor;            has "WARN  profile fast: not runnable on this machine (steps: compile)" "unmet on a fast step: fast not runnable"
+has "WARN  profile full: not runnable on this machine (steps: compile)" "… and full neither"
+put scripts/check.conf 'a: true' 'requires a: no-such-cmd-anew'
+doctor;            exits 0 "missing prerequisite command does not abort doctor"
+has "WARN  prerequisite not met: no-such-cmd-anew" "… it is reported as not met";  has "not found" "… with the shell's error text"
+put scripts/check.conf 'a: true' 'requires b: true'
+doctor;            has "WARN  check.conf: requires names no step: b" "a requires line naming no step is reported"
+has "WARN  profile full: check fails on the check.conf errors above" "… and no profile is called runnable"
+put scripts/check.conf 'a: true' 'requires a: # runtime to be decided'
+doctor;            has "WARN  check.conf: requires has no command: a" "a comment-only prerequisite command is a conf error"
+put scripts/check.conf 'a: true' 'requires : true'
+doctor;            has "requires names no step: (empty)" "an empty step name is shown as (empty)"
+: > "$TMP/doc-count"
+put scripts/check.conf 'a [fast]: true' 'b: true' 'c: true' "requires a: echo x >> '$TMP/doc-count'" \
+  "requires b: echo x >> '$TMP/doc-count'" "requires c: echo x >> '$TMP/doc-count'"
+doctor;            has "(steps: a, b, c)" "a shared prerequisite is listed once for all its steps"
+[ "$(wc -l < "$TMP/doc-count" | tr -d ' ')" -eq 1 ]; report $? "a prerequisite on three steps runs once per doctor run"
+put scripts/check.conf 'e2e: true' 'requires e2e: true' 'requires e2e: exit 1'
+doctor;            has "ok    prerequisite met: true (steps: e2e)" "one step, one met prerequisite: ok"
+has "WARN  prerequisite not met: exit 1 (steps: e2e)" "… and one unmet: WARN";  has "WARN  profile full: not runnable on this machine (steps: e2e)" "… the step is not runnable"
+put scripts/check.conf 'lint, format [fast]: true' 'e2e: true' 'requires lint, format: false'
+doctor;            has "WARN  profile fast: not runnable on this machine (steps: lint, format)" "a step name with ', ' keeps the verdict exact"
+put scripts/check.conf 'a\tb [fast]: true' 'requires a\tb: false'
+doctor;            has "WARN  profile fast: not runnable on this machine (steps: a\tb)" "a backslash in a step name keeps the verdict exact"
+put scripts/check.conf 'a: true' 'requires a:'
+doctor;            has "WARN  check.conf: requires has no command: a" "an empty prerequisite command is a conf error"
+has "WARN  profile full: check fails on the check.conf errors above" "… and no profile is called runnable"
+put scripts/check.conf 'a: true' 'requires a'
+doctor;            has "WARN  check.conf: requires line has no ':': requires a" "a requires line without ':' is a conf error"
+put scripts/check.conf 'a: true' 'requires a: true' 'requires a: true'
+doctor;            has "ok    prerequisite met: true (steps: a)" "the same requires line twice lists its step once"
+printf 'requires\fx: true\n' > "$W/scripts/check.conf"
+doctor;            hasnt "check.conf has no steps" "only a space or tab after 'requires' makes a requires line (as in check)"
+hasnt "profile fast" "… and no prerequisite verdict is printed for it"
+
+reset; put specs/plans/0001-plan.md '# Plan 0001' '- Approved by / on: —'
+doctor;            has "WARN  plan exists for unapproved spec 0001" "plan without a spec → WARN locally"
+doctor --strict;   exits 1 "plan without a spec under --strict"; has "FAIL  plan exists for unapproved spec 0001" "… FAIL under --strict"
+
+reset; put specs/active/0002-draft.md '# Spec 0002' '- Status: Draft'; put specs/plans/0002-plan.md '# Plan 0002' '- Approved by / on: —'
+doctor;            has "plan exists for unapproved spec 0002 (spec status: Draft)" "plan for a Draft spec is a gate violation"
+
+reset; put specs/active/0003-wip.md '# Spec 0003' '- Status: In progress'; put specs/plans/0003-plan.md '# Plan 0003' '- Approved by / on: —'
+doctor;            has "build started without recorded plan approval (spec 0003" "In progress without plan approval is caught"
+put specs/plans/0003-plan.md '# Plan 0003' '- Approved by / on: Ada, 2026-10-16'
+doctor;            hasnt "build started without recorded plan approval" "a recorded approval clears it"
+put specs/plans/0003-plan.md '# Plan 0003' '- Approved by / on: — <!-- This line IS the plan gate record: "<name>, <YYYY-MM-DD>", written' \
+  '  at the end of /plan on human approval. While it is empty ("—"), /build refuses to start. -->'
+doctor;            has "build started without recorded plan approval (spec 0003" "the template's untouched approval line (a comment spanning lines) is no approval"
+put specs/plans/0003-plan.md '# Plan 0003' '- Approved by / on: Ada, 2026-10-16 <!-- a note that' '  spans lines -->'
+doctor;            hasnt "build started without recorded plan approval" "a value before a comment that spans lines is an approval"
+put specs/plans/0003-plan.md '# Plan 0003' '- Approved by / on: Ada, 2026-10-16 <!-- a note -->'
+doctor;            hasnt "build started without recorded plan approval" "a value before a comment closed on the line is an approval"
+
+reset; put specs/done/0004-old.md '# Spec 0004' '- Status: Shipped'; commit "ship 0004"
+put specs/done/0004-old.md '# Spec 0004' '- Status: Shipped' 'edited after shipping'
+doctor --strict;   exits 1 "edited shipped spec under --strict"; has "shipped spec changed: specs/done/0004-old.md" "edit under specs/done/ is caught"
+
+reset; put specs/active/0005-a.md '# Spec 0005' '- Status: Draft'; put specs/done/0005-b.md '# Spec 0005' '- Status: Shipped'
+doctor;            has "duplicate spec number 0005" "twin spec numbers are caught"
+
+# numbers against the target (spec 0017): the target T took 0007 and ADR 0002 after this branch began
+doctor_ref() { run sh -c 'unset GITHUB_BASE_REF GITHUB_EVENT_PATH ANEW_BASE_REF; ANEW_TARGET_REF=$1; export ANEW_TARGET_REF; shift; exec sh "$0" "$@"' "$W/scripts/doctor" "$@"; }
+reset; put docs/decisions/0003-x.md '# ADR 0003'; put docs/decisions/0003-y.md '# ADR 0003'
+doctor;            has "duplicate ADR number 0003" "twin ADR numbers are caught"
+hasnt "number check" "no base ref: nothing compared, nothing said"
+reset; put specs/active/0007-paging.md '# Spec 0007' '- Status: Draft'; put docs/decisions/0002-a.md '# ADR 0002'; put specs/done/0004-shipped-there.md '# Spec 0004' '- Status: Shipped'; commit "target"
+T=$(git -C "$W" rev-parse HEAD); reset
+put specs/active/0007-export.md '# Spec 0007' '- Status: Draft'; put docs/decisions/0002-b.md '# ADR 0002'
+doctor_ref "$T"
+has "WARN  spec number 0007: specs/active/0007-export.md here, specs/active/0007-paging.md on $T" "a spec number the target uses for another spec is caught"
+has "ADR number 0002: docs/decisions/0002-b.md here, docs/decisions/0002-a.md on $T" "… and an ADR number"
+has "take a new one with ./scripts/number" "… with the remedy"
+doctor_ref "$T" --strict
+exits 1 "number taken on the target, under --strict"; has "FAIL  spec number 0007" "… is a FAIL"
+git -C "$W" update-ref refs/remotes/origin/main "$T"
+run sh -c 'unset ANEW_TARGET_REF ANEW_BASE_REF GITHUB_EVENT_PATH; GITHUB_BASE_REF=main; export GITHUB_BASE_REF; exec sh "$0"' "$W/scripts/doctor"
+has "spec number 0007: specs/active/0007-export.md here, specs/active/0007-paging.md on origin/main" "in CI the target is origin/<GITHUB_BASE_REF>"
+git -C "$W" update-ref -d refs/remotes/origin/main
+put specs/active/0007-paging.md '# Spec 0007' '- Status: Draft'
+doctor_ref "$T";   hasnt "spec number 0007:" "both files in the tree: the duplicate check's, said once"
+has "duplicate spec number 0007" "… by the duplicate check"
+reset; put specs/active/0007-paging.md '# Spec 0007' '- Status: Draft' 'more'
+doctor_ref "$T";   hasnt "spec number 0007" "the same spec on both sides is no finding"
+reset; put specs/done/0007-paging.md '# Spec 0007' '- Status: Shipped'
+doctor_ref "$T";   hasnt "spec number 0007" "a spec moved to done keeps its name: no finding"
+reset; doctor_ref nosuch-ref
+has "number check skipped — target ref 'nosuch-ref' cannot be resolved" "an unresolvable target ref is said, once"
+# off GitHub (review M-1): the merge-base for immutability, the tip for numbers — a branch behind the
+# target's specs/done/ is not "changed shipped specs", and the number is still caught
+reset; put specs/active/0007-export.md '# Spec 0007' '- Status: Draft'
+run sh -c 'unset GITHUB_BASE_REF GITHUB_EVENT_PATH; ANEW_BASE_REF=$1 ANEW_TARGET_REF=$2; export ANEW_BASE_REF ANEW_TARGET_REF; exec sh "$0" --strict' "$W/scripts/doctor" "$BASE" "$T"
+has "FAIL  spec number 0007: specs/active/0007-export.md here, specs/active/0007-paging.md on $T" "ANEW_TARGET_REF: the number taken on the target's tip is caught"
+hasnt "shipped spec changed" "… while ANEW_BASE_REF stays the merge-base: specs/done/ the branch is behind on is no finding"
+
+reset; put specs/done/0006-c.md '# Spec 0006' '- Status: Approved'
+doctor;            has "specs/done/0006-c.md is not marked 'Status: Shipped'" "unmarked shipped spec is caught"
+
+# Self-critique status: pending on a Draft warns; past approval it is a gate.
+reset; put specs/active/0030-sc.md '# Spec 0030' '- Status: Draft' '- Self-critique: pending (after 0029 ships)'
+doctor;            has "WARN  self-critique pending (after 0029 ships): specs/active/0030-sc.md" "pending self-critique on a Draft → WARN with its condition"
+put specs/active/0030-sc.md '# Spec 0030' '- Status: Approved' '- Self-critique: pending (after 0029 ships)'
+doctor --strict;   exits 1 "pending self-critique on an Approved spec under --strict"
+has "FAIL  self-critique still pending (after 0029 ships) on a spec past approval" "… is a gate"
+put specs/active/0030-sc.md '# Spec 0030' '- Status: In progress' '- Self-critique: pending (x)'
+doctor;            has "WARN  self-critique still pending (x) on a spec past approval" "… In progress too (WARN locally)"
+put specs/active/0030-sc.md '# Spec 0030' '- Status: Approved' '- Self-critique: Pending (y)'
+doctor;            has "self-critique still Pending (y) on a spec past approval" "the pending status in any case"
+put specs/active/0030-sc.md '# Spec 0030' '- Status: Approved' '- Self-critique: done'
+doctor;            hasnt "self-critique" "self-critique done → no line"
+put specs/active/0030-sc.md '# Spec 0030' '- Status: Approved'
+doctor;            hasnt "self-critique" "no Self-critique field (older spec) → no line"
+
+# Criterion ↔ test map: every backticked name in an active plan must be held by a file outside
+# specs/ (path, basename or text); WARN only; shipped plans are not scanned.
+reset
+rm -f "$W/scripts/selftest"   # its own text holds every name below
+put specs/active/0040-map.md '# Spec 0040' '- Status: In progress' 'mentions test_only_in_spec'
+put specs/plans/0040-plan.md '# Plan 0040' '- Approved by / on: Ada, 2026-11-02' '' '## Criterion ↔ test map' \
+  '| Acceptance criterion | Proven by | Profile |' '|---|---|---|' \
+  '| AC-1 | `test_present_one`; `tests/unit/sample_test.txt::test_in_file`; `sample_test.txt` | fast |' \
+  '| AC-2 | `test_wild_*`; `test_param[a-b]`; `test_only_in_spec` | fast |' \
+  '| AC-3 | `test_absent_name`; `tests/unit/sample_test.txt::test_not_in_file`; `nomatch_*`; `specs/active/0040-map.md` | fast |' \
+  '' '## Build evidence' '| AC-9 | `test_outside_the_map` | fast |'
+put tests/unit/sample_test.txt 'def test_present_one(): ...' 'def test_in_file(): ...' 'def test_wild_card(): ...' 'def test_param(): ...'
+put specs/done/0041-old.md '# Spec 0041' '- Status: Shipped'
+put specs/plans/0041-plan.md '# Plan 0041' '- Approved by / on: Ada, 2026-10-01' '## Criterion ↔ test map' \
+  '| Acceptance criterion | Proven by | Profile |' '|---|---|---|' '| AC-1 | `test_renamed_since` | fast |'
+doctor
+has "WARN  plan 0040: criterion map names \`test_absent_name\` — no file holds it" "a map name no file holds → WARN"
+has "names \`tests/unit/sample_test.txt::test_not_in_file\`" "… a missing part of a::b → WARN"
+has "names \`nomatch_*\`" "… a wildcard prefix no file holds → WARN"
+has "names \`test_only_in_spec\`" "… a name found only under specs/ → WARN"
+has "names \`specs/active/0040-map.md\`" "… a path under specs/ → WARN"
+hasnt "\`test_present_one\`" "a name in an untracked test file is held"
+hasnt "\`tests/unit/sample_test.txt::test_in_file\`" "a path::name with both parts held is fine"
+hasnt "\`sample_test.txt\`" "a basename is held"
+hasnt "\`test_wild_*\`" "a wildcard is cut to its prefix"
+hasnt "\`test_param[a-b]\`" "a [param] is cut off"
+hasnt "test_outside_the_map" "a table outside the map section is not scanned"
+hasnt "test_renamed_since" "a shipped plan is not scanned"
+has "ok    criterion maps checked (10 name(s))" "the scan reports how many names it checked"
+doctor --strict;   exits 0 "a missing map name stays a WARN under --strict"
+NG="$TMP/no[git]*"   # glob characters in ROOT are never a pattern
+rm -rf "$NG"; cp -R "$W" "$NG"; rm -rf "$NG/.git"
+run env GIT_CEILING_DIRECTORIES="$TMP" sh "$NG/scripts/doctor"   # no outer repo either
+hasnt "git refuses" "no repository at all: no safe.directory gate (spec 0021)"
+has "names \`test_absent_name\`" "without git: a missing name → WARN"
+hasnt "\`test_present_one\`" "without git: a name in a file is held"
+hasnt "\`sample_test.txt\`" "without git: a basename is held"
+has "names \`test_only_in_spec\`" "without git: specs/ still does not count"
+has "names \`specs/active/0040-map.md\`" "without git: a path under specs/ is not held"
+rm -rf "$NG"
+put .gitignore 'ignored/'; put ignored/x.txt 'test_absent_name'
+doctor;            has "names \`test_absent_name\`" "a git-ignored file does not hold a name"
+
+# New ships (vs the base ref): every criterion checked, or moved out at the ship gate with a target.
+doctor_base() { run sh -c 'unset ANEW_TARGET_REF GITHUB_BASE_REF GITHUB_EVENT_PATH; ANEW_BASE_REF=$1; export ANEW_BASE_REF; shift; exec sh "$0" "$@"' "$W/scripts/doctor" "$@"; }
+reset; put specs/done/0020-new.md '# Spec 0020' '- Status: Shipped' '- [x] AC-1 — proven' '- [ ] AC-2 — unproven'
+doctor;            has "WARN  unchecked criterion in a new ship: specs/done/0020-new.md AC-2" "an uncommitted new ship with an unproven criterion → WARN"
+hasnt "0020-new.md AC-1" "… a checked criterion is fine"
+commit "ship 0020"
+doctor_base "$BASE" --strict
+exits 1 "new ship with an unproven criterion under --strict"; has "FAIL  unchecked criterion in a new ship: specs/done/0020-new.md AC-2" "… FAIL, naming spec and criterion"
+doctor;            hasnt "criterion in a new ship" "a spec already shipped at the base is not judged again"
+reset; put specs/done/0021-mini.md '# Spec 0021 (mini)' '- Status: Shipped' '- [x] CB-1 — done' '- [ ] PB-1 — not proven'
+doctor;            has "unchecked criterion in a new ship: specs/done/0021-mini.md PB-1" "mini-spec CB-/PB- lines are judged too"
+reset; put specs/done/0022-move.md '# Spec 0022' '- Status: Shipped' '- [ ] ~~AC-1 — c~~ → moved to B-3 — Ada, 2026-10-29, needs a newer runtime'
+doctor;            has "moved criterion has no backlog entry: specs/done/0022-move.md AC-1 → B-3" "a move to a backlog entry that does not exist → gate"
+put specs/backlog.md '# Backlog' '- **B-3** — needs a newer runtime'
+doctor;            hasnt "0022-move.md" "a move to an existing backlog entry is accepted"
+put specs/done/0022-move.md '# Spec 0022' '- Status: Shipped' '- [ ] AC-1 — c -> moved to B-3 — Ada, 2026-10-29'
+doctor;            hasnt "0022-move.md" "the ASCII arrow is accepted too"
+put specs/done/0022-move.md '# Spec 0022' '- Status: Shipped' '- [ ] ~~AC-1 — c~~'
+doctor;            has "unchecked criterion in a new ship: specs/done/0022-move.md AC-1" "striking a criterion through without a target does not move it"
+put specs/done/0022-move.md '# Spec 0022' '- Status: Shipped' '- [ ] AC-1 — c → moved to spec 0007'
+doctor;            has "moved criterion has no open target spec: specs/done/0022-move.md AC-1 → spec 0007" "a move to a spec that does not exist → gate"
+put specs/active/0007-later.md '# Spec 0007' '- Status: Draft'
+doctor;            hasnt "0022-move.md" "a move to an existing spec is accepted"
+put specs/done/0022-move.md '# Spec 0022' '- Status: Shipped' 'Sensitive area: payments' '- [ ] AC-1 — c → moved to spec 0007'
+doctor;            has "a sensitive-area criterion cannot be moved out: specs/done/0022-move.md AC-1" "a sensitive-area criterion is never moved out"
+put specs/done/0022-move.md '# Spec 0022' '- Status: Shipped' '- Sensitive area: none' '- [ ] AC-1 — c → moved to spec 0007'
+doctor;            hasnt "0022-move.md" "'Sensitive area: none' is not a sensitive area"
+put specs/done/0022-move.md '# Spec 0022' '- Status: Shipped' 'This is not a Sensitive area: just prose.' '- [ ] AC-1 — c → moved to spec 0007'
+doctor;            hasnt "0022-move.md" "prose mentioning a sensitive area is not a declaration"
+put specs/done/0022-move.md '# Spec 0022' '- Status: Shipped' '- sensitive areas: payments' '- [ ] AC-1 — c → moved to spec 0007'
+doctor;            has "a sensitive-area criterion cannot be moved out: specs/done/0022-move.md AC-1" "'Sensitive areas:' in any case is a declaration"
+put specs/done/0022-move.md '# Spec 0022' '- Status: Shipped' '- [ ] AC-1 — c → moved to foo'
+doctor;            has "moved criterion has no target: specs/done/0022-move.md AC-1" "an unknown move target → gate"
+put specs/done/0022-move.md '# Spec 0022' '- Status: Shipped' '- [ ] AC-1 — c → moved to spec 0022'
+doctor;            has "moved criterion targets its own spec: specs/done/0022-move.md AC-1" "a spec cannot move a criterion to itself"
+put specs/done/0005-old.md '# Spec 0005' '- Status: Shipped' '- [x] AC-1 — ok'
+put specs/done/0022-move.md '# Spec 0022' '- Status: Shipped' '- [ ] AC-1 — c → moved to spec 0005'
+doctor;            has "moved criterion has no open target spec: specs/done/0022-move.md AC-1 → spec 0005" "a shipped spec is no target (moved work stays open)"
+put specs/done/0022-move.md '# Spec 0022' '- Status: Shipped' '- [ ] AC-1 — doctor rejects a line without `→ moved to B-3` marker'
+doctor;            has "unchecked criterion in a new ship: specs/done/0022-move.md AC-1" "a marker in backticks is quoted text, not a move"
+put specs/backlog.md '# Backlog' '- B-4 — bare id, not an entry'
+put specs/done/0022-move.md '# Spec 0022' '- Status: Shipped' '- [ ] ~~AC-1 — c~~ → moved to B-4'
+doctor;            has "moved criterion has no backlog entry: specs/done/0022-move.md AC-1 → B-4" "a backlog entry is **B-<n>**, not a bare mention"
+reset; put specs/done/0023-md.md '# Spec 0023' '- Status: Shipped' '* [ ] AC-1 — star bullet' '1. [ ] **AC-2** — numbered, bold' '- [X] AC-3 — capital X is ticked'
+doctor;            has "unchecked criterion in a new ship: specs/done/0023-md.md AC-1 —" "a '*' bullet criterion is judged (exact id)"
+has "unchecked criterion in a new ship: specs/done/0023-md.md AC-2" "a numbered, bold criterion is judged";  hasnt "0023-md.md AC-3" "[X] counts as ticked"
+reset; put specs/done/0032-fc.md '# Spec 0032' '- Status: Shipped' '1) [ ] AC-1 — paren list' '- []AC-2 — empty box' '| AC-3 | evidence row, no box |' '- [x] **AC-4** — ticked'
+doctor;            has "unchecked criterion in a new ship: specs/done/0032-fc.md AC-1 —" "fail closed: a '1)' list criterion is judged"
+has "unchecked criterion in a new ship: specs/done/0032-fc.md AC-2 —" "… an empty box is unchecked"
+hasnt "0032-fc.md AC-3" "… a line without a checkbox (evidence table) is not a criterion";  hasnt "0032-fc.md AC-4" "… a ticked one is fine"
+put specs/backlog.md '# Backlog' '- **B-3** — x'
+put specs/done/0032-fc.md '# Spec 0032' '- Status: Shipped' '- [ ] AC-1 — c → moved to B-3 — Ada, 2026-10-29, was ~~B-2~~'
+doctor;            hasnt "0032-fc.md" "a ~~ after the marker does not hide the move"
+put specs/active/0007-later.md '# Spec 0007' '- Status: Draft'
+for decl in '- **Sensitive area:** payments' '* Sensitive area: payments' '__Sensitive areas__: payments'; do
+  put specs/done/0032-fc.md '# Spec 0032' '- Status: Shipped' "$decl" '- [ ] AC-1 — c → moved to spec 0007'
+  doctor;          has "a sensitive-area criterion cannot be moved out: specs/done/0032-fc.md AC-1" "sensitive declared as '$decl' blocks a move"
+done
+for decl in '- Sensitive area: None — docs only' '- Sensitive area: n/a'; do
+  put specs/done/0032-fc.md '# Spec 0032' '- Status: Shipped' "$decl" '- [ ] AC-1 — c → moved to spec 0007'
+  doctor;          hasnt "0032-fc.md" "'$decl' is not sensitive"
+done
+reset; put specs/done/0034-first.md '# Spec 0034' '- Status: Shipped' '- [ ] AC-2 — unproven, depends on [x] AC-1' '- [ ] AC-3 — a ship shows `- [x] AC-1` lines' '- [x] AC-4 — proven; see [ ] AC-9'
+doctor;            has "unchecked criterion in a new ship: specs/done/0034-first.md AC-2 —" "a [x] AC-n inside the text does not tick the criterion"
+has "unchecked criterion in a new ship: specs/done/0034-first.md AC-3 —" "… nor in backticks";  hasnt "0034-first.md AC-9" "the first box and id decide (a ticked line is not judged by a later box)"
+hasnt "0034-first.md AC-1" "… and the id is the first one on the line"
+put specs/active/0007-later.md '# Spec 0007' '- Status: Draft'
+for decl in '- Sensitive area(s): none' '- Sensitive area — none' '- Sensitive area: `none`' '- Sensitive area: (none)' 'Sensitive areas are not touched by this change.'; do
+  put specs/done/0034-first.md '# Spec 0034' '- Status: Shipped' "$decl" '- [ ] AC-1 — c → moved to spec 0007'
+  doctor;          hasnt "0034-first.md" "'$decl' does not make the spec sensitive"
+done
+for decl in '- Sensitive area:' '1) Sensitive area: payments' '- Sensitive area: nonexistent-flag'; do
+  put specs/done/0034-first.md '# Spec 0034' '- Status: Shipped' "$decl" '- [ ] AC-1 — c → moved to spec 0007'
+  doctor;          has "a sensitive-area criterion cannot be moved out: specs/done/0034-first.md AC-1" "'$decl' makes the spec sensitive (fail closed)"
+done
+put specs/backlog.md '# Backlog' '- **B-3** — x'
+put specs/done/0034-first.md '# Spec 0034' '- Status: Shipped' '- [ ] ~~AC-1 — c~~ → moved to B-3'
+doctor;            hasnt "0034-first.md" "a struck id is cut at its closing ~~, the marker after it counts"
+put specs/done/0034-first.md '# Spec 0034' '- Status: Shipped' '- [ ] ~~AC-1 — → moved to B-3 inside the strike~~ no marker after'
+doctor;            has "unchecked criterion in a new ship: specs/done/0034-first.md AC-1 —" "… a marker inside the struck text does not count"
+reset; put "specs/done/0035-ödeme.md" '# Spec 0035' '- Status: Shipped' '- [x] AC-1 — ok'; commit "ship 0035"
+put "specs/done/0035-ödeme.md" '# Spec 0035' '- Status: Shipped' '- [x] AC-1 — ok' 'edited'
+doctor;            has "shipped spec changed: specs/done/0035-ödeme.md" "immutability names a non-ASCII spec unquoted"
+reset; put specs/done/0033-old.md '# Spec 0033' '- Status: Shipped' '- [ ] AC-1 — old, unchecked'; commit "ship 0033"
+put specs/done/0033-old.md '# Spec 0033' '- Status: Shipped' '- [ ] AC-1 — old, unchecked' 'edited'
+doctor;            has "shipped spec changed: specs/done/0033-old.md" "an edited shipped spec is an immutability gate"
+hasnt "criterion in a new ship" "… and never judged as a new ship"
+reset; put specs/done/0024-none.md '# Spec 0024' '- Status: Shipped' 'criteria lost in an edit'
+doctor;            has "WARN  new ship has no criterion line: specs/done/0024-none.md" "a new ship with no criterion line warns"
+reset; put "specs/done/0025-ödeme.md" '# Spec 0025' '- Status: Shipped' '- [ ] AC-1 — x'
+doctor;            has "unchecked criterion in a new ship: specs/done/0025-ödeme.md AC-1" "a non-ASCII spec name is judged (untracked)"
+git -C "$W" add -A
+doctor;            has "unchecked criterion in a new ship: specs/done/0025-ödeme.md AC-1" "… and staged"
+reset; printf '# Spec 0026\n- Status: Shipped\n- [ ] AC-1 \377 latin-1 byte\n' > "$W/specs/done/0026-enc.md"
+run env LC_ALL=C.UTF-8 sh -c 'unset ANEW_TARGET_REF ANEW_BASE_REF GITHUB_BASE_REF GITHUB_EVENT_PATH; exec sh "$0"' "$W/scripts/doctor"
+has "unchecked criterion in a new ship: specs/done/0026-enc.md AC-1 —" "a spec with a non-UTF-8 byte is read, its id exact (UTF-8 locale)"
+put specs/backlog.md '# Backlog' '- **B-3** — x'
+printf '# Spec 0026\n- Status: Shipped\n- [ ] ~~AC-1 caf\351~~ \342\206\222 moved to B-3 \342\200\224 Ada\n' > "$W/specs/done/0026-enc.md"
+run env LC_ALL=C.UTF-8 sh -c 'unset ANEW_TARGET_REF ANEW_BASE_REF GITHUB_BASE_REF GITHUB_EVENT_PATH; exec sh "$0"' "$W/scripts/doctor"
+hasnt "0026-enc.md" "a valid move in a Latin-1 spec is accepted under a UTF-8 locale"
+printf '# Spec 0026\n- Status: Shipped\n- [ ] AC-1 caf\351 \342\206\222 moved to B-3 \342\200\224 Ada\n' > "$W/specs/done/0026-enc.md"
+run env LC_ALL=C.UTF-8 sh -c 'unset ANEW_TARGET_REF ANEW_BASE_REF GITHUB_BASE_REF GITHUB_EVENT_PATH; exec sh "$0"' "$W/scripts/doctor"
+hasnt "0026-enc.md" "… also with the Latin-1 byte outside a strike (bytes, not characters)"
+reset; put specs/done/0027-mini.md '# Spec 0027 (mini)' '- Status: Shipped' '- [x] CB-1 — ok' '- [ ] CB-2 — not proven'
+doctor;            has "unchecked criterion in a new ship: specs/done/0027-mini.md CB-2" "an unchecked CB- line is judged"
+# Base refs: an old ship next to a new one; the active → done move; the PR merge-base path.
+reset; put specs/done/0028-old.md '# Spec 0028' '- Status: Shipped' '- [ ] AC-1 — old, unchecked'; commit "ship 0028"
+OLD=$(git -C "$W" rev-parse HEAD)
+put specs/active/0029-new.md '# Spec 0029' '- Status: In progress' '- [ ] AC-1 — new, unchecked'; commit "work 0029"
+git -C "$W" mv specs/active/0029-new.md specs/done/0029-new.md; commit "ship 0029"
+doctor_base "$OLD"
+has "unchecked criterion in a new ship: specs/done/0029-new.md AC-1" "a committed active → done move is a new ship vs the base"
+hasnt "0028-old.md" "… a spec already shipped at the base is not judged next to it"
+git -C "$W" update-ref refs/remotes/origin/main "$OLD"
+run sh -c 'unset ANEW_TARGET_REF ANEW_BASE_REF GITHUB_EVENT_PATH; GITHUB_BASE_REF=main; export GITHUB_BASE_REF; exec sh "$0" --strict' "$W/scripts/doctor"
+exits 1 "PR base (GITHUB_BASE_REF): the new ship fails under --strict"
+has "FAIL  unchecked criterion in a new ship: specs/done/0029-new.md AC-1" "… seen through the merge-base"
+git -C "$W" update-ref -d refs/remotes/origin/main
+# A workspace in a subdirectory of its repository: paths are workspace-relative.
+reset; S="$TMP/sub"; mkdir -p "$S/ws"
+( cd "$W" && tar -cf - --exclude=.git . ) | ( cd "$S/ws" && tar -xf - )
+git -C "$S" init -q; git -C "$S" add -A
+git -C "$S" -c user.name=selftest -c user.email=selftest@example.invalid commit -qm fixture
+mkdir -p "$S/ws/specs/done"; printf '%s\n' '# Spec 0031' '- Status: Shipped' '- [ ] AC-1 — x' > "$S/ws/specs/done/0031-sub.md"
+git -C "$S" add -A; git -C "$S" -c user.name=selftest -c user.email=selftest@example.invalid commit -qm ship
+run sh -c 'unset ANEW_TARGET_REF GITHUB_BASE_REF GITHUB_EVENT_PATH; ANEW_BASE_REF=HEAD~1; export ANEW_BASE_REF; exec sh "$0"' "$S/ws/scripts/doctor"
+has "unchecked criterion in a new ship: specs/done/0031-sub.md AC-1" "a workspace in a subdirectory of its repo sees a committed new ship"
+printf '%s\n' '# Spec 0031' '- Status: Shipped' '- [ ] AC-1 — x' 'edited' > "$S/ws/specs/done/0031-sub.md"
+run sh -c 'unset ANEW_TARGET_REF GITHUB_BASE_REF GITHUB_EVENT_PATH ANEW_BASE_REF; exec sh "$0"' "$S/ws/scripts/doctor"
+has "shipped spec changed: specs/done/0031-sub.md" "immutability names the spec workspace-relative in a subdirectory"
+
+reset; put specs/done/0010-fast.md '# Spec 0010' '- Status: Shipped' '| AC-1 | CHECK GREEN (fast, 2 steps, 4 s) |'
+doctor;            exits 0 "fast evidence only warns"; has "WARN  fast output cited as evidence: specs/done/0010-fast.md" "a shipped spec citing only fast output is reported"
+put specs/done/0010-fast.md '# Spec 0010' '- Status: Shipped' '| AC-1 | CHECK GREEN (fast, 2 steps, 4 s) · CHECK GREEN (full, 5 steps, 90 s) |'
+doctor;            hasnt "fast output cited as evidence" "fast output next to full output is fine"
+put specs/done/0010-fast.md '# Spec 0010' '- Status: Shipped' '| AC-1 | CHECK GREEN (fast = full: no steps tagged fast, 2 steps) |'
+doctor;            hasnt "fast output cited as evidence" "an untagged conf's --fast run is a full run"
+reset; printf '{"action":"opened","pull_request":{"body":"Evidence: CHECK GREEN (fast, 3 steps, 9 s)"}}\n' > "$TMP/pr.json"
+doctor_pr "$TMP/pr.json"; has "WARN  fast output cited as evidence: the pull request description" "a PR citing only fast output is reported (CI)"
+printf '{"action":"opened","pull_request":{"body":"Evidence: CHECK GREEN (full, 9 steps, 300 s)"}}\n' > "$TMP/pr.json"
+doctor_pr "$TMP/pr.json"; hasnt "fast output cited as evidence" "a PR citing full output is fine"
+
+reset; put specs/active/0007-mini.md '# Spec 0007 (mini)' '- Status: Draft' '- Source:' '## Preserved behavior'
+doctor;            has "mini-spec 0007 has no Source work item" "mini-spec without Source is caught"
+
+reset; put specs/active/0008-x.md '# Spec 0008' '- Status: Draft' '- Source: WI-1'; put specs/active/0009-y.md '# Spec 0009' '- Status: Draft' '- Source: WI-1'
+doctor;            has "two open specs share Source 'WI-1'" "twin change requests are caught"
+
+reset; mkdir -p "$W/evidence/demo-clone/.git" "$W/evidence/demo-clone/evidence" "$W/.evidence" "$W/vendor/sub"
+printf 'gitdir: ../.git/modules/sub\n' > "$W/vendor/sub/.git"
+doctor
+exits 0 "evidence hygiene never fails";           has "repository clone inside the working tree: evidence/demo-clone" "nested clone is reported"
+has "evidence directory found: evidence " "evidence/ is reported";  has "evidence directory found: .evidence " ".evidence/ is reported"
+hasnt "evidence/demo-clone/evidence" "nothing inside a clone is reported twice"
+hasnt "clone inside the working tree: vendor/sub" "a .git FILE (submodule, worktree) is not a clone"
+
+if [ -f "$W/adapters/cursor/commands/plan.md" ]; then
+  reset; rm -f "$W/adapters/cursor/commands/plan.md"
+  doctor;          exits 1 "adapter parity broken"; has "FAIL  adapter parity: plan missing in cursor" "missing adapter command is a failure"
+  reset; rm -rf "$W/adapters/codex/skills/plan"
+  doctor;          exits 1 "codex parity broken"; has "FAIL  adapter parity: plan missing in codex" "missing codex skill is a failure"
+  reset; rm -f "$W/adapters/codex/skills/plan/agents/openai.yaml"
+  doctor;          has "FAIL  adapter parity: codex skill plan is not explicit-only" "a codex skill Codex could start by itself is a failure"
+  reset; doctor;   hasnt "missing in codex" "restored codex adapter is clean"
+else
+  echo "skip  adapter parity (no adapters/ in this repo)"
+fi
+
+if [ -f "$W/adapters/claude-code/.claude/commands/plan.md" ]; then
+  reset; sed '/^### `\/plan`$/d' "$W/docs/commands.md" > "$W/docs/commands.md.tmp" && mv "$W/docs/commands.md.tmp" "$W/docs/commands.md"
+  doctor;          exits 1 "command reference drift"; has "FAIL  command reference out of date: /plan missing from docs/commands.md" "a removed command section is a failure"
+  reset; doctor;   hasnt "command reference out of date" "restored reference is clean"
+else
+  echo "skip  command reference drift (no adapters/ in this repo)"
+fi
+
+if [ -f "$W/.anew-version" ]; then
+  reset; doctor;   has "ok    ANEW base version: $(head -n 1 "$W/.anew-version" | tr -d '\r')" "doctor reports the ANEW base version"
+  rm -f "$W/.anew-version"
+  doctor;          exits 0 "missing .anew-version only warns"; has "WARN  .anew-version missing" "a missing version marker is reported"
+fi
+# The template itself (.anew-dev/ is only there — an adopted project is unconfigured too until
+# bootstrap, and may have its own CHANGELOG; spec 0024, B-60): the marker matches the newest entry.
+if [ -f "$ROOT/.anew-dev/README.md" ] && [ -f "$ROOT/CHANGELOG.md" ]; then
+  out="changelog: $(sed -n 's/^## \(v[0-9][0-9.]*\) .*/\1/p' "$ROOT/CHANGELOG.md" | head -n 1) · .anew-version: $(head -n 1 "$ROOT/.anew-version" 2>/dev/null | tr -d '\r')"
+  [ "${out%% ·*}" = "changelog: ${out##*.anew-version: }" ]; report $? "template: .anew-version matches the newest CHANGELOG entry"
+  tmpl_ver=1
+fi
+
+reset; rm -f "$W/docs/testing.md"
+doctor;            exits 1 "core file missing"; has "FAIL  missing: docs/testing.md" "missing core file is a failure"
+
+# Open questions (spec 0018): [NEEDS CLARIFICATION: …] counts in a spec's text, not in a comment,
+# a fence or inline code; a Draft warns with the count, past approval it is a gate.
+# ncspec <file> <status> [line…]: a spec holding every form that must NOT count, then the lines.
+ncspec() { f=$1; st=$2; shift 2; put "$f" "# Spec 0001 — demo" "" "- Status: $st" "- Mode: lite" \
+  "- Self-critique: done" "" "## Intent" "<!-- [NEEDS CLARIFICATION: in a comment] --> Demo intent." \
+  "<!-- a comment that opens here" "[NEEDS CLARIFICATION: in a spanning comment]" "-->" \
+  '```' "[NEEDS CLARIFICATION: in a fence]" '```' "~~~" "[NEEDS CLARIFICATION: in a tilde fence]" "~~~" \
+  'The form is `[NEEDS CLARIFICATION: <question>]` in backticks.' "[needs clarification: lower case]" \
+  '````' '```' "[NEEDS CLARIFICATION: in a fence shown inside a longer fence]" '```' '````' \
+  '```' '~~~' "[NEEDS CLARIFICATION: in a fence holding a tilde line]" '~~~' '```' \
+  '```' '```text' "[NEEDS CLARIFICATION: in a fence, after a line with an info string]" '```' \
+  '<!-- a lone ` in a hint --> Owner: `ops` team (review round 2, M-1: the comment still ends).' \
+  '<!-- wrap code in ``` fences --> see `x` (M-1, three backticks).' \
+  '```code``` is inline code, not a fence (review round 2, I-1).' \
+  '`` a ``` [NEEDS CLARIFICATION: after a longer run, still in the span] ``' \
+  '`` a ```````````````````````````````````````` [NEEDS CLARIFICATION: x] `` b — past a long run, still in the span (review round 3, I-2)' \
+  'Comments open with `<!--` in HTML (review round 1, H-1: no comment opens here; no --> follows).' "" \
+  "## Requirements" "1. It works." "$@"; }
+ncline() { grep -n -F -- "$2" "$W/$1" | head -n 1 | cut -d: -f1; }
+reset; ncspec specs/active/0001-demo.md Draft "2. Due date: [NEEDS CLARIFICATION: which day?]" "3. Owner: [NEEDS CLARIFICATION:]"
+doctor --strict;   exits 0 "open questions: markers on a Draft are no gate, even with --strict"
+has "WARN  open questions in specs/active/0001-demo.md: 2 [NEEDS CLARIFICATION] marker(s)" "open questions: a Draft warns with the count (an empty marker counts)"
+reset; ncspec specs/active/0001-demo.md Draft
+doctor;            hasnt "open questions in" "open questions: a comment, a spanning comment, fences, backticks and lower case do not count"
+has "ok    open questions: no [NEEDS CLARIFICATION] in specs/active/ (1 spec(s))" "open questions: none is an ok line"
+# Each form that once hid everything after it (review rounds 1 and 2), alone in a spec: the marker
+# after it must still count. (In ncspec a later line closing a comment would mask the leak.)
+for h in 'Comments open with `<!--` in HTML (H-1).' '<!-- a lone ` in a hint --> Owner: `ops` team (M-1).' \
+         '<!-- wrap code in ``` fences --> see `x` (M-1).' '```code``` is inline code, not a fence (I-1).'; do
+  reset; put specs/active/0001-demo.md "# Spec 0001 — demo" "" "- Status: Draft" "" "## Requirements" "$h" "1. [NEEDS CLARIFICATION: after it]"
+  doctor;          has "WARN  open questions in specs/active/0001-demo.md: 1 [NEEDS CLARIFICATION] marker(s)" "open questions: a marker still counts after: $h"
+done
+# A lone backtick run opens no span: the rest of its line is still read (review round 3, I-2).
+reset; put specs/active/0001-demo.md "# Spec 0001 — demo" "" "- Status: Draft" "" "## Requirements" 'a lone ` then [NEEDS CLARIFICATION: after a lone run]'
+doctor;            has "WARN  open questions in specs/active/0001-demo.md: 1 [NEEDS CLARIFICATION] marker(s)" "open questions: a marker after a lone backtick on its line counts"
+for st in Approved "In progress"; do
+  reset; ncspec specs/active/0001-demo.md "$st" "2. Due date: [NEEDS CLARIFICATION: which day?]" "3. Split [NEEDS CLARIFICATION: starts here" "and ends here]"
+  l1=$(ncline specs/active/0001-demo.md "which day"); l2=$(ncline specs/active/0001-demo.md "starts here")
+  doctor;          has "WARN  open questions in a spec past approval: specs/active/0001-demo.md line(s) $l1,$l2 — [NEEDS CLARIFICATION] (status: $st)" "open questions: $st warns locally, naming each line (a split marker counts)"
+  doctor --strict; exits 1 "open questions: $st fails with --strict"
+  has "FAIL  open questions in a spec past approval: specs/active/0001-demo.md" "open questions: $st is a FAIL with --strict"
+done
+for st in Approved "In progress"; do
+  reset; put specs/active/0002-change.md "# Spec 0002 — change (mini)" "" "- Status: $st" "- Mode: lite" "- Self-critique: done" \
+    "- Source: REQ-1" "" "## Changed behavior" "- [ ] CB-1 — limit is [NEEDS CLARIFICATION: 10 or 20?]" "" "## Preserved behavior" "- [ ] PB-1 — a" "- [ ] PB-2 — b"
+  doctor;          has "WARN  open questions in a spec past approval: specs/active/0002-change.md line(s) 9 — [NEEDS CLARIFICATION] (status: $st)" "open questions: a mini-spec, $st, warns locally with its line"
+  doctor --strict; has "FAIL  open questions in a spec past approval: specs/active/0002-change.md line(s) 9" "open questions: a mini-spec, $st, is held to the same gate"
+done
+# The scanner is copied in doctor and gate (plan 0018, Risk 1): the two bodies stay identical (review round 1, I-1).
+sed -n '/^nc_lines() {/,/^}/p' "$ROOT/scripts/doctor" > "$TMP/nc-doctor"; sed -n '/^nc_lines() {/,/^}/p' "$ROOT/scripts/gate" > "$TMP/nc-gate"
+out=$(diff "$TMP/nc-doctor" "$TMP/nc-gate"); [ -s "$TMP/nc-doctor" ] && [ -z "$out" ]; report $? "open questions: doctor's and gate's nc_lines are the same text"
+reset; cp "$W/specs/TEMPLATE.md" "$W/specs/active/0001-demo.md"; cp "$W/specs/TEMPLATE-mini.md" "$W/specs/active/0002-mini.md"
+doctor;            hasnt "open questions in" "open questions: the untouched templates copied as specs hold no marker"
+
+# --- scripts/status: the same git-initialised copy, one fixture spec (and plan) per scenario ---
+status() { run sh "$W/scripts/status" "$@"; }
+mkspec() { put "specs/active/$1-demo.md" "# Spec $1 — demo" "" "- Status: $2" "- Mode: lite" \
+  "- Plan: \`specs/plans/$1-plan.md\`" "- Self-critique: done" "" "## Intent" "Demo intent." "" \
+  "## Requirements" "1. It works." "" "## Acceptance criteria" "- [ ] AC-1 — it works"; }
+mkplan() { n=$1; a=$2; shift 2; put "specs/plans/$n-plan.md" "# Plan $n — demo" "" \
+  "- Spec: \`specs/active/$n-demo.md\`" "- Status: Approved" "- Approved by / on: $a" "" \
+  "## Files to change or add" "- app.txt" "" "## Ordered steps" "1. Write app.txt." "" \
+  "## Build evidence" "$@"; }
+GREEN="- CHECK GREEN (full, 1 steps, 1 s) @$BASE"
+
+# --- host-neutral (spec 0021): the comparison branch on any git host, or none. A bare repository is
+# the shared remote; $H is a full clone of it. No host variable is set unless a case sets one. ---
+echo "== host-neutral (spec 0021) =="
+reset
+HB="$TMP/hn.git"; H="$TMP/hn"
+git init -q --bare "$HB"
+git -C "$W" push -q "$HB" HEAD:refs/heads/main
+git -C "$HB" symbolic-ref HEAD refs/heads/main
+git clone -q -c core.autocrlf=false "$HB" "$H" 2>/dev/null
+git -C "$H" config core.autocrlf false; git -C "$H" config core.safecrlf false
+git -C "$H" config user.name selftest; git -C "$H" config user.email selftest@example.invalid
+hput()    { _pd=$H/$1; mkdir -p "${_pd%/*}"; f=$1; shift; printf '%s\n' "$@" > "$H/$f"; }
+hcommit() { git -C "$H" add -A; git -C "$H" commit -qm "$1"; }
+hdoc()    { run sh "$H/scripts/doctor" "$@"; }
+hput specs/done/0004-old.md '# Spec 0004' '- Status: Shipped' '- [x] AC-1 — x'; hcommit "ship 0004"
+git -C "$H" push -q origin main
+git -C "$H" checkout -q -b feat
+# AC-2: a shipped spec changed on a branch, no host variable — caught against the remote's default
+hput specs/done/0004-old.md '# Spec 0004' '- Status: Shipped' '- [x] AC-1 — x' 'edited'; hcommit "edit shipped"
+hdoc --strict;     exits 1 "no host: a committed edit to a shipped spec on a branch, under --strict"
+has "FAIL  shipped spec changed: specs/done/0004-old.md" "… caught against the remote's default branch"
+run env ANEW_BASE_REF=HEAD sh "$H/scripts/doctor" --strict
+hasnt "shipped spec changed" "ANEW_BASE_REF names the base: HEAD sees no committed edit"
+git -C "$H" reset -q --hard HEAD~1
+hput specs/done/0030-new.md '# Spec 0030' '- Status: Shipped' '- [ ] AC-1 — x'
+run env GITHUB_BASE_REF=main sh "$H/scripts/doctor"
+has "unchecked criterion in a new ship: specs/done/0030-new.md AC-1" "an untracked new ship is judged against a merge-base too (not only HEAD)"
+rm -f "$H/specs/done/0030-new.md"
+# AC-5: the host's target branch, not the default — origin/release holds 0008, origin/main does not
+git -C "$H" checkout -q -b release main
+hput specs/active/0008-paging.md '# Spec 0008' '- Status: Draft'; hcommit "0008 on release"
+git -C "$H" push -q origin release; git -C "$H" checkout -q feat
+hput specs/active/0008-export.md '# Spec 0008' '- Status: Draft'; hcommit "0008 here"
+for hv in GITHUB_BASE_REF CI_MERGE_REQUEST_TARGET_BRANCH_NAME BITBUCKET_PR_DESTINATION_BRANCH SYSTEM_PULLREQUEST_TARGETBRANCH; do
+  val=release; [ "$hv" = SYSTEM_PULLREQUEST_TARGETBRANCH ] && val=refs/heads/release
+  run env "$hv=$val" sh "$H/scripts/doctor" --strict
+  has "FAIL  spec number 0008: specs/active/0008-export.md here, specs/active/0008-paging.md on origin/release" "$hv=$val: the target is origin/release"
+done
+hdoc;              hasnt "spec number 0008" "no host variable: the default branch, which has no 0008"
+git -C "$H" reset -q --hard HEAD~1
+# AC-3: a number the default branch took after this branch began, no host variable
+git -C "$H" checkout -q main
+hput specs/active/0007-paging.md '# Spec 0007' '- Status: Draft'; hcommit "0007 on main"
+git -C "$H" push -q origin main; git -C "$H" checkout -q feat
+hput specs/active/0007-export.md '# Spec 0007' '- Status: Draft'; hcommit "0007 here"
+hdoc --strict;     exits 1 "no host: a number the default branch took, under --strict"
+has "FAIL  spec number 0007: specs/active/0007-export.md here, specs/active/0007-paging.md on origin/main" "… caught on origin/main"
+run env CI_MERGE_REQUEST_TARGET_BRANCH_NAME=main sh "$H/scripts/doctor" --strict
+has "FAIL  spec number 0007: specs/active/0007-export.md here, specs/active/0007-paging.md on origin/main" "GitLab's target variable reads the same"
+git -C "$H" remote set-head origin -d
+hdoc --strict;     has "FAIL  spec number 0007" "without origin/HEAD: origin/main"
+# the remote's choice, as scripts/number makes it: the only remote, whatever its name
+git -C "$H" remote rename origin upstream
+hdoc --strict;     has "specs/active/0007-paging.md on upstream/main" "one remote not named origin: its default branch"
+git -C "$H" remote add other "$HB"
+hdoc --strict;     exits 1 "several remotes, none origin: no comparison, under --strict"
+has "no comparison branch: several remotes, none named origin" "… naming the cause"
+git -C "$H" remote remove other; git -C "$H" remote rename upstream origin
+# AC-4: nothing to compare with is never a pass while there is a remote, or a ref named
+git -C "$H" update-ref -d refs/remotes/origin/main; git -C "$H" update-ref -d refs/remotes/origin/release
+hdoc --strict;     exits 1 "a remote without main, master or HEAD, under --strict"
+has "FAIL  no comparison branch: no origin/HEAD, origin/main or origin/master" "… says so, naming the refs"
+hdoc;              exits 0 "… only warns without --strict"; has "WARN  no comparison branch" "… as a WARN"
+run env ANEW_BASE_REF=HEAD sh "$H/scripts/doctor" --strict
+exits 1 "ANEW_BASE_REF set, a remote, no comparison branch, under --strict"; has "number check skipped — no comparison branch" "… the number check is said to be skipped"
+git -C "$H" fetch -q origin
+run env ANEW_TARGET_REF=origin/nosuch sh "$H/scripts/doctor" --strict
+exits 1 "a named target that is not a commit, under --strict"
+has "FAIL  number check skipped — target ref 'origin/nosuch' cannot be resolved" "… no fallthrough to the default branch"
+reset; doctor --strict
+exits 0 "no remote: no comparison only warns, even under --strict"; has "WARN  no comparison branch: no shared remote" "… and is said"
+doctor_ref nosuch-ref --strict
+exits 1 "no remote, an explicit ANEW_TARGET_REF that is not a commit, under --strict"
+run sh -c 'ANEW_BASE_REF=nosuch; export ANEW_BASE_REF; exec sh "$0" --strict' "$W/scripts/doctor"
+exits 1 "no remote, an explicit ANEW_BASE_REF that is not a commit, under --strict"
+has "immutability check skipped — base ref 'nosuch' cannot be resolved" "… named"
+git clone -q -c core.autocrlf=false --depth 1 "file://$HB" "$TMP/hs" 2>/dev/null
+run sh "$TMP/hs/scripts/doctor" --strict
+exits 1 "a depth-1 clone of the default branch, under --strict"; has "shallow clone" "… says it cannot compare"
+git -C "$H" checkout -q -b side main~1
+hput notes.md side; hcommit side; git -C "$H" push -q origin side; git -C "$H" checkout -q feat
+git clone -q -c core.autocrlf=false --depth 1 --no-single-branch --branch side "file://$HB" "$TMP/hd" 2>/dev/null
+run sh "$TMP/hd/scripts/doctor" --strict
+exits 1 "diverged branches fetched at depth 1, under --strict"; has "no merge-base of HEAD and origin/main" "… no merge-base, said"
+run env GIT_TEST_ASSUME_DIFFERENT_OWNER=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 sh "$H/scripts/doctor" --strict
+exits 1 "git refusing the work tree, under --strict"; has "git refuses this work tree" "… is a gate"; has "safe.directory" "… naming safe.directory"
+# on the default branch itself: the last commit against its parent
+git -C "$H" checkout -q main
+hput specs/done/0004-old.md '# Spec 0004' '- Status: Shipped' '- [x] AC-1 — x' 'edited on main'; hcommit "edit on main"
+git -C "$H" push -q origin main
+hdoc --strict;     exits 1 "on the default branch, a committed edit to a shipped spec, under --strict"
+has "FAIL  shipped spec changed: specs/done/0004-old.md" "… caught against HEAD^"
+# --print-base (spec 0024, AC-3, AC-4): the base doctor's own checks use, one line; none <reason>
+# wherever it cannot compare (scripts/ci then runs the selftest)
+pbase() { run sh "$1/scripts/doctor" --print-base; }
+pbase "$H"
+exits 0 "print-base"; [ "$out" = "base $(git -C "$H" rev-parse HEAD^)" ]; report $? "print-base on the default branch itself: HEAD^"
+git -C "$H" checkout -q feat
+pbase "$H"; mb=$(git -C "$H" merge-base HEAD origin/main)
+[ "$out" = "base $mb" ]; report $? "print-base on a branch: the merge-base with the remote's default branch"
+hdoc; has "shipped specs unchanged vs $mb" "… the same base doctor's immutability check names"
+run env ANEW_TARGET_REF=origin/release sh "$H/scripts/doctor" --print-base
+[ "$out" = "base $(git -C "$H" merge-base HEAD origin/release)" ]; report $? "print-base: ANEW_TARGET_REF names the target (ci --base)"
+run env GITHUB_BASE_REF=release sh "$H/scripts/doctor" --print-base
+[ "$out" = "base $(git -C "$H" merge-base HEAD origin/release)" ]; report $? "print-base: the host's target branch"
+run env ANEW_BASE_REF=HEAD~1 sh "$H/scripts/doctor" --print-base
+[ "$out" = "base $(git -C "$H" rev-parse HEAD~1)" ]; report $? "print-base: ANEW_BASE_REF names the base"
+run env ANEW_BASE_REF=nosuch sh "$H/scripts/doctor" --print-base
+[ "$out" = "none base ref 'nosuch' cannot be resolved" ]; report $? "print-base: an ANEW_BASE_REF that is not a commit → none"
+run env ANEW_TARGET_REF=nosuch sh "$H/scripts/doctor" --print-base
+[ "$out" = "none target 'nosuch' cannot be resolved" ]; report $? "print-base: an ANEW_TARGET_REF that is not a commit → none"
+pbase "$TMP/hs"; [ "$out" = "none shallow clone" ]; report $? "print-base: a depth-1 clone of the default branch → none"
+pbase "$TMP/hd"; [ "$out" = "none no merge-base with origin/main" ]; report $? "print-base: no merge-base → none"
+pbase "$W"; [ "$out" = "none no comparison branch: no shared remote" ]; report $? "print-base: no remote → none"
+rm -rf "$TMP/pb-nogit"; cp -R "$W" "$TMP/pb-nogit"; rm -rf "$TMP/pb-nogit/.git"
+pbase "$TMP/pb-nogit"; [ "$out" = "none not a git work tree" ]; report $? "print-base: no git → none"
+RB="$TMP/pr.git"; R="$TMP/pr"; git init -q --bare "$RB"; git -C "$RB" symbolic-ref HEAD refs/heads/main
+mkdir -p "$R"; ( cd "$W" && tar -cf - --exclude=.git . ) | ( cd "$R" && tar -xf - )
+git -C "$R" init -q -b main 2>/dev/null || { git -C "$R" init -q; git -C "$R" checkout -q -b main; }
+git -C "$R" add -A; git -C "$R" -c user.name=selftest -c user.email=selftest@example.invalid commit -qm root
+git -C "$R" remote add origin "$RB"; git -C "$R" push -q origin main 2>/dev/null; git -C "$R" fetch -q origin
+pbase "$R"; [ "$out" = "none no previous commit" ]; report $? "print-base: the default branch at its root commit → none"
+hdoc; [ -z "$(printf '%s\n' "$out" | grep -e '--print-base' -e '^base ' -e '^none ')" ]; report $? "doctor without --print-base prints no base line"
+# AC-7: the request description as a file, any host
+reset; printf '%s\n' 'Evidence: CHECK GREEN (fast, 2 steps, 4 s)' > "$TMP/desc.txt"
+run env ANEW_DESCRIPTION_FILE="$TMP/desc.txt" sh "$W/scripts/doctor"
+has "WARN  fast output cited as evidence: the request description" "a description file citing only fast output warns"
+printf '%s\n' 'CHECK GREEN (fast, 2 steps, 4 s) · CHECK GREEN (full, 5 steps, 90 s)' > "$TMP/desc.txt"
+run env ANEW_DESCRIPTION_FILE="$TMP/desc.txt" sh "$W/scripts/doctor"
+hasnt "the request description" "… with full output next to it: no finding"
+run env ANEW_DESCRIPTION_FILE="$TMP/nosuch.txt" sh "$W/scripts/doctor"
+has "WARN  ANEW_DESCRIPTION_FILE names no file" "a description file that is missing is said"
+
+# --- the selftest's input (spec 0024, AC-6): INPUT is the one definition. The three fixtures are
+# built from it (their copy pipelines read ls-files -- $INPUT), and every workspace file this
+# script reads is inside it. A new read of a workspace file through a loop or a git command is
+# added to the table below; literal "$ROOT/<path>" reads are found in the source. ---
+echo "== the selftest's input (spec 0024) =="
+run sh "$ROOT/scripts/selftest" --input
+exits 0 "selftest --input, also inside a selftest"; [ "$(printf '%s\n' "$out" | head -n 1)" = "# anew selftest input" ]; report $? "… its first line is the marker"
+[ "$(printf '%s\n' "$out" | sed 1d | tr '\n' ' ' | sed 's/ $//')" = "$(echo $INPUT)" ]; report $? "… then INPUT, one pathspec per line"
+run sh "$ROOT/scripts/selftest" --nosuch; exits 2 "selftest with another argument"
+pat="-- \$""INPUT )"; n=$(grep -cF -- "$pat" "$ROOT/scripts/selftest")
+[ "$n" -eq 3 ]; report $? "the doctor, adopt and upgrade fixtures are built from INPUT (3 copy pipelines, got $n)"
+full=$(cd "$ROOT" && git ls-files --cached --others --exclude-standard -- $INPUT | grep -c '^workflows/')
+red=$(cd "$ROOT" && git ls-files --cached --others --exclude-standard -- $(echo $INPUT | sed 's/ workflows / /') | grep -c '^workflows/')
+[ "$full" -gt 0 ] && [ "$red" -eq 0 ]; report $? "a fixture built from INPUT without workflows/ has none of it ($full → $red)"
+in_input() { for p in $INPUT; do case "$1" in "$p"|"$p"/*) return 0 ;; esac; done; return 1; }
+out=; for f in $(grep -o '"\$ROOT/[A-Za-z0-9_./-]*"' "$ROOT/scripts/selftest" | sed 's/^"\$ROOT\///; s/"$//' | sort -u) \
+    workflows prompts adapters docs/commands.md docs/decisions/README.md docs/git.md docs/roles/analyst.md \
+    specs/TEMPLATE.md specs/TEMPLATE-mini.md README.md CHANGELOG.md specs/backlog.md scripts/ci docs/ci/pre-push; do
+  [ -n "$f" ] || continue; in_input "$f" || out="$out $f"; done
+[ -z "$out" ]; report $? "every workspace file the selftest reads is in INPUT (outside:$out)"
+
+# --- scripts/ci (spec 0021): stubs for doctor, selftest and check report their arguments and
+# environment; the real ci runs them. ---
+echo "== scripts/ci =="
+CI="$TMP/ci"; mkdir -p "$CI/scripts"; cp "$ROOT/scripts/ci" "$CI/scripts/ci"
+for s in doctor selftest check; do
+  printf '%s\n' '#!/bin/sh' "echo \"$s-args: \$* target=\${ANEW_TARGET_REF-unset} base=\${ANEW_BASE_REF-unset} desc=\${ANEW_DESCRIPTION_FILE-unset}\"" "exit \${STUB_$s:-0}" > "$CI/scripts/$s"
+done
+git -C "$CI" init -q; git -C "$CI" add -A; git -C "$CI" -c user.name=selftest -c user.email=selftest@example.invalid commit -qm one
+git -C "$CI" -c user.name=selftest -c user.email=selftest@example.invalid commit -q --allow-empty -m two
+run sh "$CI/scripts/ci"
+exits 0 "ci: every step green"; has "ci: doctor ok" "… doctor ran"; has "doctor-args: --strict" "… with --strict"
+has "ci: selftest ok" "… selftest ran"; has "ci: check skipped (no scripts/check.conf — pre-bootstrap)" "… check skipped before bootstrap"
+has "ci: green (3 steps)" "… and the result line"
+run env STUB_doctor=1 sh "$CI/scripts/ci"
+exits 1 "ci: a failing doctor"; has "ci: FAIL — doctor" "… named in the result"; has "ci: selftest ok" "… and the later steps still ran"
+printf '%s\n' 'step: x' > "$CI/scripts/check.conf"
+run env STUB_check=1 sh "$CI/scripts/ci" check
+exits 1 "ci check: a failing check"; has "ci: FAIL — check" "… named"; hasnt "doctor-args" "step arguments run only those steps"
+rm -f "$CI/scripts/check.conf"
+run sh "$CI/scripts/ci" --nosuch;        exits 2 "ci: an unknown argument"; has "usage: scripts/ci" "… prints the usage"
+run sh "$CI/scripts/ci" --base nosuch;   exits 2 "ci: --base that is not a commit"
+run sh "$CI/scripts/ci" --description "$TMP/nosuch.txt"; exits 2 "ci: --description that is not a file"
+run env ANEW_BASE_REF=elsewhere sh "$CI/scripts/ci" --base HEAD~1 doctor
+has "target=HEAD~1 base=unset" "ci --base: the comparison branch, an exported ANEW_BASE_REF set aside"
+printf '%s\n' 'x' > "$TMP/d.txt"
+run sh "$CI/scripts/ci" --description "$TMP/d.txt" doctor
+has "desc=$TMP/d.txt" "ci --description: the file is handed to doctor"
+# no selftest inside a selftest: a fixture ci with the real selftest; a failing mktemp shows a
+# missing guard at once instead of recursing
+cp "$ROOT/scripts/selftest" "$CI/scripts/selftest"; mkdir -p "$TMP/nomk"
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$TMP/nomk/mktemp"; chmod +x "$TMP/nomk/mktemp"
+run env PATH="$TMP/nomk:$PATH" sh "$CI/scripts/ci" selftest
+has "selftest inside selftest — refused" "a selftest inside a selftest refuses"; hasnt "mktemp failed" "… before it starts"
+m=$(git -C "$ROOT" ls-files -s scripts/ci | cut -c1-6); [ "$m" = 100755 ]; report $? "scripts/ci is committed executable (100755, got '$m')"
+# AC-2 through ci: a shipped spec edited on a branch, no host variable
+git -C "$H" checkout -q -b feat2 main~1
+hput specs/done/0004-old.md '# Spec 0004' '- Status: Shipped' 'edited on feat2'; hcommit "edit"
+run sh "$H/scripts/ci" doctor
+exits 1 "ci doctor: a shipped spec edited on a branch, no host"; has "ci: FAIL — doctor" "… is a FAIL"
+
+
+# --- the selftest rule (spec 0024, AC-1, AC-2, AC-4, AC-5): the real ci and doctor in the clone
+# with a remote; its selftest is a stub that answers --input with the real script and otherwise
+# only says it ran. The stub is committed on main, so it is part of every base below. ---
+echo "== ci: the selftest rule (spec 0024) =="
+git -C "$H" checkout -q -f main
+cp "$H/scripts/selftest" "$H/scripts/selftest.real"
+printf '%s\n' '#!/bin/sh' '[ "${1:-}" = --input ] && exec sh "$(dirname "$0")/selftest.real" --input' \
+  'echo selftest-ran; exit ${STUB_st:-0}' > "$H/scripts/selftest"
+hcommit "selftest stub"; git -C "$H" push -q origin main
+git -C "$H" checkout -q -b st main
+hput src/app.txt 'application code'; hcommit "app change"
+hput specs/active/0099-x.md '# Spec 0099' '- Status: Draft'
+run sh "$H/scripts/ci" selftest
+exits 0 "ci selftest: only an application file and a spec changed"
+has "ci: selftest skipped (ANEW files unchanged since $(git -C "$H" rev-parse --short main))" "… skipped, said, against the base"
+hasnt "selftest-ran" "… the selftest did not run"; has "ci: green (1 step)" "… and a skipped selftest is green"
+rm -f "$H/specs/active/0099-x.md"
+hput scripts/x.sh 'echo x'; hcommit "a script"
+run sh "$H/scripts/ci" selftest
+has "selftest-ran" "ci selftest: a committed change to a script runs it"; has "ci: selftest ok" "… green"; has "changed: scripts/x.sh" "… naming what changed"
+git -C "$H" reset -q --hard HEAD~1
+for p in workflows/x.md prompts/x.md adapters/x.md docs/x.md; do
+  hput "$p" 'x'
+  run sh "$H/scripts/ci" selftest; has "changed: $p" "ci selftest: an untracked $p runs it"
+  rm -f "$H/$p"
+done
+printf 'v9.9.9\n' > "$H/.anew-version"
+run sh "$H/scripts/ci" selftest; has "changed: .anew-version" "ci selftest: an uncommitted .anew-version runs it"
+hput scripts/x.sh 'echo x'
+run env STUB_st=1 sh "$H/scripts/ci" selftest
+exits 1 "ci selftest: a red selftest"; has "ci: FAIL — selftest" "… makes ci red"
+rm -f "$H/scripts/x.sh"; git -C "$H" checkout -q -- .anew-version
+run sh "$H/scripts/ci" selftest; has "ci: selftest skipped" "… and with the changes undone it is skipped again"
+# AC-5: forcing a run; any other value refused
+run env ANEW_SELFTEST=always sh "$H/scripts/ci" selftest
+has "selftest-ran" "ANEW_SELFTEST=always runs it with nothing changed"; has "ci: selftest ok" "… green"; has "ANEW_SELFTEST=always" "… and says why"
+run env ANEW_SELFTEST=yes sh "$H/scripts/ci" selftest
+exits 2 "ANEW_SELFTEST=yes is refused"; has "ANEW_SELFTEST must be 'always' or unset" "… named"; hasnt "selftest-ran" "… before any step"
+# AC-4: whatever cannot be compared runs it, and says why
+run env ANEW_TARGET_REF=nosuch sh "$H/scripts/ci" selftest
+has "selftest-ran" "ci selftest: a target that is not a commit runs it"; has "ran: no comparison base — target 'nosuch' cannot be resolved" "… said"
+run env ANEW_BASE_REF=nosuch sh "$H/scripts/ci" selftest
+has "selftest-ran" "ci selftest: an ANEW_BASE_REF that is not a commit runs it"; has "ran: no comparison base — base ref 'nosuch' cannot be resolved" "… said"
+rm -rf "$TMP/st-nr"; cp -R "$H" "$TMP/st-nr"; git -C "$TMP/st-nr" remote remove origin
+run sh "$TMP/st-nr/scripts/ci" selftest
+has "selftest-ran" "ci selftest: no remote runs it"; has "ran: no comparison base — no comparison branch: no shared remote" "… said"
+rm -rf "$TMP/st-ng"; cp -R "$H" "$TMP/st-ng"; rm -rf "$TMP/st-ng/.git"
+run sh "$TMP/st-ng/scripts/ci" selftest
+has "selftest-ran" "ci selftest: no git runs it"; has "ran: no comparison base — not a git work tree" "… said"
+git clone -q -c core.autocrlf=false --depth 1 "file://$HB" "$TMP/st-sh" 2>/dev/null
+run sh "$TMP/st-sh/scripts/ci" selftest
+has "selftest-ran" "ci selftest: a depth-1 clone runs it"; has "ran: no comparison base — shallow clone" "… said"
+rm -rf "$TMP/st-u"; cp -R "$H" "$TMP/st-u"
+printf '%s\n' '#!/bin/sh' 'echo garbage' > "$TMP/st-u/scripts/doctor"
+run sh "$TMP/st-u/scripts/ci" selftest
+has "selftest-ran" "ci selftest: an unreadable base runs it"; has "ran: cannot read the base" "… said"
+git -C "$TMP/st-u" checkout -q -- scripts/doctor
+printf '%s\n' '#!/bin/sh' '[ "${1:-}" = --input ] && { echo scripts; exit 0; }' 'echo selftest-ran' > "$TMP/st-u/scripts/selftest"
+run sh "$TMP/st-u/scripts/ci" selftest
+has "selftest-ran" "ci selftest: an input without the marker runs it"; has "ran: cannot read the selftest input" "… said"
+git -C "$TMP/st-u" checkout -q -- scripts/selftest
+mkdir -p "$TMP/gitfail"; realgit=$(command -v git)
+printf '%s\n' '#!/bin/sh' 'for a in "$@"; do [ "$a" = diff ] && exit 1; done' "exec \"$realgit\" \"\$@\"" > "$TMP/gitfail/git"; chmod +x "$TMP/gitfail/git"
+run env PATH="$TMP/gitfail:$PATH" sh "$H/scripts/ci" selftest
+has "selftest-ran" "ci selftest: a failing git diff runs it"; has "ran: cannot diff against" "… said"
+run sh "$H/scripts/ci" doctor
+hasnt "ci: selftest" "ci doctor: no selftest line when the selftest is not chosen"
+# the shared remote's main as it was: later cases count from main~1
+git -C "$H" checkout -q -f main; git -C "$H" reset -q --hard HEAD~1; git -C "$H" push -q -f origin main
+# AC-7: the rule is written where ci and the selftest are described; no "runs on every CI run" left
+for fl in "docs/commands.md|ci: selftest skipped (ANEW files unchanged since <base>)" "docs/commands.md|ANEW_SELFTEST=always" \
+          "docs/ci/README.md|ci: selftest skipped (ANEW files unchanged since <base>)" "docs/ci/README.md|ANEW_SELFTEST=always" \
+          "workflows/upgrade.md|the selftest run directly always runs" "CHANGELOG.md|ANEW_SELFTEST=always"; do
+  f=${fl%%|*}; t=${fl#*|}; out=$f
+  # CHANGELOG.md is the template's own (never adopted): checked in the template only (.anew-dev/)
+  [ "$f" = CHANGELOG.md ] && [ ! -f "$ROOT/.anew-dev/README.md" ] && continue; grep -qF -- "$t" "$ROOT/$f"; report $? "selftest rule: $f says '$t'"
+done
+out=$(grep -nE 'CI runs it after doctor|Runs in CI\.|Runs in CI next to doctor' "$ROOT/docs/commands.md" "$ROOT/scripts/selftest" "$ROOT/README.md" 2>/dev/null | grep -v 'grep -nE')
+[ -z "$out" ]; report $? "selftest rule: no text still says the selftest runs on every CI run"
+# AC-8 (B-60): no template-only check is told by an unconfigured AGENTS.md of the workspace — an
+# adopted project has one until bootstrap; the template is told by .anew-dev/README.md
+pat="'STATUS: NOT CONFIGURED' \"\$""ROOT/AGENTS.md\""; n=$(grep -cF -- "$pat" "$ROOT/scripts/selftest")
+[ "$n" -eq 0 ]; report $? "template-only checks are told by .anew-dev/, not by an unconfigured AGENTS.md (got $n)"
+
+# --- the wiring (spec 0021): GitHub's workflow calls scripts/ci; the other hosts' files exist ---
+echo "== CI wiring (spec 0021) =="
+Y="$ROOT/.github/workflows/check.yml"
+for l in '  doctor:' '  check:' '  extension:' 'fetch-depth: 0' "tags-ignore: ['spec/**', 'adr/**']" \
+  'run: ./scripts/ci doctor selftest' 'run: ./scripts/ci check' \
+  "ANEW_TARGET_REF: \${{ github.event_name == 'push' && format('origin/{0}', github.event.repository.default_branch) || '' }}"; do
+  grep -qF -- "$l" "$Y"; report $? "check.yml holds: $l"
+done
+G="$ROOT/docs/ci/gitlab-ci.yml"
+for l in './scripts/ci --description' 'GIT_DEPTH: 0' 'merge_request_event' 'ANEW_TARGET_REF: origin/$CI_DEFAULT_BRANCH' 'when: never'; do
+  grep -qF -- "$l" "$G"; report $? "gitlab-ci.yml holds: $l"
+done
+! grep -q "$(printf '\t')" "$G"; report $? "gitlab-ci.yml has no tab (YAML)"
+grep -qF 'git clone' "$ROOT/docs/ci/README.md" && grep -qF 'safe.directory' "$ROOT/docs/ci/README.md"; report $? "docs/ci/README.md shows the clone and the mount container forms"
+m=$(git -C "$ROOT" ls-files -s docs/ci/pre-push | cut -c1-6); [ "$m" = 100755 ]; report $? "docs/ci/pre-push is committed executable (100755, got '$m')"
+sed -n '/^## Gates$/,/^## /p' "$ROOT/.github/pull_request_template.md" | grep '^- \[' > "$TMP/g1"
+sed -n '/^## Gates$/,/^## /p' "$ROOT/docs/ship-checklist.md" | grep '^- \[' > "$TMP/g2"
+[ -s "$TMP/g1" ] && cmp -s "$TMP/g1" "$TMP/g2"; report $? "docs/ship-checklist.md and the PR template hold the same gate list"
+# the pre-push hook: a clone of the shared remote, selftest stubbed (no selftest inside selftest)
+PP="$TMP/pp"; git clone -q -c core.autocrlf=false "$HB" "$PP" 2>/dev/null
+git -C "$PP" config user.name selftest; git -C "$PP" config user.email selftest@example.invalid
+git -C "$PP" config core.autocrlf false
+cp "$ROOT/docs/ci/pre-push" "$PP/.git/hooks/pre-push"; chmod +x "$PP/.git/hooks/pre-push"
+stub_selftest() { printf '%s\n' '#!/bin/sh' 'echo "selftest-gitdir: ${GIT_DIR-unset}"' > "$1/scripts/selftest"; }
+git -C "$PP" checkout -q -b bad main~1; stub_selftest "$PP"
+printf '%s\n' '# Spec 0004' '- Status: Shipped' 'edited' > "$PP/specs/done/0004-old.md"
+git -C "$PP" commit -qm bad specs/done/0004-old.md
+run git -C "$PP" push origin bad
+[ "$rc" -ne 0 ]; report $? "pre-push: a red ci refuses the push"; has "ci: FAIL — doctor" "… with the hook's result line"
+git -C "$HB" rev-parse -q --verify refs/heads/bad >/dev/null; [ $? -ne 0 ]; report $? "… and the remote has no such branch"
+git -C "$PP" checkout -q -f -b good main~1; stub_selftest "$PP"
+run git -C "$PP" push origin good
+exits 0 "pre-push: a green ci lets the push through"; has "ci: green" "… after the hook's result line"
+git -C "$HB" rev-parse -q --verify refs/heads/good >/dev/null; report $? "… and the branch is on the remote"
+# in a linked worktree git hands the hook GIT_DIR: cleared before ci, the branch untouched
+git -C "$PP" worktree add -q -b wtb "$TMP/ppwt" main~1 2>/dev/null; stub_selftest "$TMP/ppwt"
+tip=$(git -C "$TMP/ppwt" rev-parse HEAD)
+run git -C "$TMP/ppwt" push origin wtb
+has "selftest-gitdir: unset" "pre-push from a linked worktree: GIT_DIR cleared before ci"
+[ "$(git -C "$TMP/ppwt" rev-parse HEAD)" = "$tip" ]; report $? "… and the worktree's branch is untouched"
+# a workspace in a subfolder of its repository: the hook finds it
+QB="$TMP/qs.git"; Q="$TMP/qs"; git init -q --bare "$QB"; git -C "$QB" symbolic-ref HEAD refs/heads/main
+mkdir -p "$Q/ws"; ( cd "$W" && tar -cf - --exclude=.git . ) | ( cd "$Q/ws" && tar -xf - )
+git -C "$Q" init -q; git -C "$Q" config core.autocrlf false; git -C "$Q" config user.name selftest; git -C "$Q" config user.email selftest@example.invalid
+git -C "$Q" add -A; git -C "$Q" commit -qm fixture; git -C "$Q" branch -M main
+git -C "$Q" remote add origin "$QB"; git -C "$Q" push -q origin main; git -C "$Q" remote set-head origin main
+cp "$ROOT/docs/ci/pre-push" "$Q/.git/hooks/pre-push"; chmod +x "$Q/.git/hooks/pre-push"
+git -C "$Q" checkout -q -b sub; stub_selftest "$Q/ws"
+run git -C "$Q" push origin sub
+exits 0 "pre-push: a workspace in a subfolder of the repository is found"; has "ci: green" "… and judged"
+mkdir -p "$Q/0/scripts" "$Q/a/myscripts"; printf '#!/bin/sh\necho decoy-ran\n' > "$Q/0/scripts/ci"; cp "$Q/0/scripts/ci" "$Q/a/myscripts/ci"
+git -C "$Q" add -A 0 a; git -C "$Q" commit -qm decoys
+run git -C "$Q" push origin sub
+exits 0 "pre-push: another project's scripts/ci sorting first is not taken"; hasnt "decoy-ran" "… never run"
+mkdir -p "$Q/ws2"; ( cd "$Q/ws" && tar -cf - . ) | ( cd "$Q/ws2" && tar -xf - ); git -C "$Q" add -A ws2; git -C "$Q" commit -qm two
+run git -C "$Q" push origin sub
+[ "$rc" -ne 0 ]; report $? "pre-push: two ANEW workspaces → refused"; has "several ANEW workspaces" "… naming them"
+
+echo "== scripts/status =="
+reset; status
+exits 0 "status: empty workspace";                has "no work yet — start with /new-feature or /analyze" "status: empty state is named"
+reset; mkspec 0001 Draft; status
+has "0001  demo  spec: Draft · plan: —  →  ANALYZE (human)" "status: Draft → ANALYZE, human"
+reset; mkspec 0001 Approved; status
+has "→  PLAN (Developer)" "status: approved spec without plan → PLAN, Developer"
+mkplan 0001 "—"; status
+has "plan: Approved  →  PLAN (human)" "status: plan without approval → the human approves it"
+mkplan 0001 "selftest, 2026-01-01"; status
+has "→  BUILD (Developer)" "status: approved plan, spec not started → BUILD";  has "next: /build" "… next is /build"
+mkspec 0001 "In progress"; status
+has "finish the plan's steps" "status: in progress without evidence → BUILD continues"
+mkplan 0001 "selftest, 2026-01-01" '<!-- CHECK GREEN (full, 1 steps, 1 s) @abc1234 -->'; status
+has "finish the plan's steps" "status: an evidence line inside an HTML comment is not evidence"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN"; status
+has "→  REVIEW (fresh session / read-only reviewer)" "status: full evidence, no triage → REVIEW"
+has "a review writes no file" "… and says it cannot tell whether the review ran"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| M-1 Medium | real | fix-1 |" "| L-2 Low | noise | rationale |"
+commit "triage"; status
+has "→  FIX ROUND (Developer)" "status: a real finding with no fix commit after its round → FIX ROUND"
+has "[plan 0001/fix-k]" "… next names the fix commit label"
+put app.txt fixed; commit "fix: m-1 [plan 0001/fix-1]"; status
+has "→  REVIEW (fresh session / read-only reviewer)" "status: a fixed round with a real Medium finding → REVIEW again"
+has "re-review the fix diff of 'Review round 1" "… on the fix diff, as segments.md says"
+printf '%s\n' "" "### Review round 2 — selftest, 2026-01-02 (clean)" >> "$W/specs/plans/0001-plan.md"; status
+has "→  VERIFY (QA)" "status: a clean re-review recorded as a heading with no rows → VERIFY"
+git -C "$W" checkout -q -- specs/plans/0001-plan.md
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| M-1 Medium | real | fix-1 |" "| M-2 Medium | real | |"; status
+has "→  FIX ROUND (Developer)" "status: one fix commit does not close a second real finding"
+has "findings of 'Review round 1 — selftest, 2026-01-01' (M-2)" "… and the open one is named"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| M-1 Medium | real | fix-1 |" "| M-2 Medium | real | fix-2 |"; status
+has "(M-2): commits labeled" "status: a fix-<k> with no [plan NNNN/fix-<k>] commit stays open"
+reset; mkspec 0001 "In progress"; put app.txt fixed; commit "fix: l-1 [plan 0001/fix-1]"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| L-1 Low | real | fix-1 |"; status
+has "→  VERIFY (QA)" "status: a table written after its fix commits, Low only → VERIFY"
+commit "triage"; status
+has "→  VERIFY (QA)" "status: … and once that table is committed"
+reset; mkspec 0001 "In progress"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| L-1 Low | real | fix-1 |"
+put app.txt fixed; commit "fix: l-1 [plan 0001/fix-1], table in the same commit"; status
+has "→  VERIFY (QA)" "status: a table committed together with its fix"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| L-1 Low | real | fixed in $(git -C "$W" rev-parse --short HEAD) |" \
+  "| I-2 Info | real | done |"; status
+has "findings of 'Review round 1 — selftest, 2026-01-01' (I-2)" "status: a fix commit's sha closes a finding, other words do not"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| L-1 Low | real | introduced in $(git -C "$W" rev-parse --short "$BASE"); not fixed yet |"; status
+has "→  FIX ROUND (Developer)" "status: a sha cited as background (no [plan NNNN/fix- label) closes nothing"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| V-1 — the info banner hides Save; Medium | real | fix-1 |"; status
+has "unclear: the severity of V-1" "status: a severity word deep in the text is not read as the severity"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| 1 — the button is grey | real | fix-1 |"; status
+has "unclear: the severity of 1 in 'Review round 1" "status: a severity status cannot read is unclear"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| L-2 Low | noise | rationale |" "" \
+  "### VERIFY round 1 — selftest, 2026-01-02" "| Finding | Verdict | Note |" "|---|---|---|" "| F-1 Low | real | fix-1 |"; status
+has "→  VERIFY (QA)" "status: a VERIFY round with its Low findings fixed → VERIFY again"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| L-2 Low | noise | rationale |" "" \
+  "### Verify round 1 — selftest, 2026-01-02" "| Finding | Verdict | Note |" "|---|---|---|" "| F-1 Low | real | |"; status
+has "→  FIX ROUND (Developer)" "status: triage headings are read in any case"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Notes from the call" "| Finding | Verdict | Note |"; status
+has "unclear: 'Notes from the call' under ## Triage is neither" "status: an unknown heading under Triage is unclear"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| L-2 Low | noise | rationale |"; status
+has "→  VERIFY (QA)" "status: a review round without real findings → VERIFY"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| L-2 Low | noise | rationale |" "" \
+  "### VERIFY round 1 — selftest, 2026-01-02" "| Finding | Verdict | Note |" "|---|---|---|" "| 1 Info | noise | ok |"; status
+has "→  SHIP (human)" "status: a VERIFY round without real findings → SHIP"
+has "Shipped in the pull or merge request (no host: on the branch, ./scripts/ci --base <default branch> green before the merge)" "… its next step names no single host (spec 0021)"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| L-2 Low | noise | rationale |" "" \
+  "### VERIFY round 1 — selftest, 2026-01-02" "| Finding | Verdict | Note |" "|---|---|---|" "| 1 Info | noise | ok |" \
+  "| I-2 Info — flaky on Windows? | investigate | QA |"; status
+has "unclear: investigate open — I-2 in 'VERIFY round 1" "status: an open investigate in a VERIFY round is unclear, not SHIP"
+hasnt "SHIP (human)" "… and never reads SHIP"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| M-1 Medium | real | |" "| L-2 Low | investigate | |"; status
+has "unclear: investigate open — L-2" "status: an investigate beside an open real finding is unclear"
+# Evidence age: the last full line's @<sha> against later changes outside specs/ (rule 6).
+reset; mkspec 0001 "In progress"; mkplan 0001 "selftest, 2026-01-01" "$GREEN"; commit "evidence"; status
+hasnt "evidence is older" "status: a specs-only commit after the evidence warns nothing"
+put app.txt changed; status
+has "evidence is older than the code: CHECK GREEN @$BASE, then changed: app.txt" "status: an uncommitted code change makes the evidence old"
+commit "code"; status
+has "then changed: app.txt — re-run ./scripts/check" "status: a code commit after the evidence makes it old"
+mkplan 0001 "selftest, 2026-01-01" "- CHECK GREEN (full, 1 steps, 1 s) @deadbee"; status
+has "evidence @deadbee is not a commit in this repository" "status: an unknown evidence sha is named"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN" "- CHECK GREEN (full, 1 steps, 1 s) @$(git -C "$W" rev-parse HEAD)"; status
+hasnt "evidence is older" "status: the last evidence line is the one that counts"
+put "çalışma.txt" new; status
+has "then changed: çalışma.txt — re-run" "status: a path with non-ASCII letters is named as it is, not octal-quoted"
+# Changed after approval: the approval commit's spec and plan against the working files.
+edit() { sed "$2" "$W/$1" > "$W/.edit" && mv "$W/.edit" "$W/$1"; }
+reset; mkspec 0001 "In progress"; mkplan 0001 "selftest, 2026-01-01" "$GREEN"; status
+has "note  the plan approval is not committed yet" "status: an uncommitted approval is named, never clean"
+commit "approved"; status
+hasnt "changed after approval" "status: no change since the approval warns nothing"
+edit specs/active/0001-demo.md 's/^- \[ \] AC-1/- [x] AC-1/'
+printf '%s\n' "- CHECK GREEN (full, 1 steps, 1 s) @$BASE" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
+  "| Finding | Verdict | Note |" "|---|---|---|" "| L-1 Low | noise | ok |" >> "$W/specs/plans/0001-plan.md"; status
+hasnt "changed after approval" "status: ticks, new evidence and a triage table are not changes after approval"
+edit specs/active/0001-demo.md 's/^- \[x\] AC-1 — it works$/- [ ] ~~AC-1 — it works~~ → moved to B-1 | selftest, 2026-01-02, why/'; status
+hasnt "changed after approval" "status: a criterion moved out per the template is not a change after approval"
+edit specs/plans/0001-plan.md 's/^1\. Write app\.txt\.$/1. Write app.txt twice./'; status
+has "WARN  the plan changed after approval (@" "status: a changed plan step after approval warns"
+has "Ordered steps — commit the change together with its A-<n> line" "… naming the section and what to do"
+printf '%s\n' "" "## Amendments" "A-1 — step 1 writes twice — review round 1 — selftest, 2026-01-02" >> "$W/specs/plans/0001-plan.md"; status
+has "note  amended (A-1): the plan's Ordered steps changed after approval" "status: the same change with a new A-<n> line reads amended"
+hasnt "WARN  the plan changed" "… and does not warn"
+edit specs/active/0001-demo.md 's/AC-1 — it works/AC-1 — it works fast/'; status
+has "WARN  the spec changed after approval (@" "status: a changed criterion text after approval warns"
+has "Acceptance criteria — get the plan re-approved" "… naming the section"
+rm -rf "$TMP/nogit"; cp -R "$W" "$TMP/nogit"; rm -rf "$TMP/nogit/.git"
+run sh "$TMP/nogit/scripts/status"
+has "note  no git history: changes after approval cannot be checked" "status: without git the row says the check could not run"
+has "note  no git history: evidence age" "… and a note says so for the whole run"
+rm -rf "$TMP/nogit"
+# A re-approval is the new baseline; a committed amendment moves the plan's baseline, never past it.
+reset; mkspec 0001 "In progress"; mkplan 0001 "selftest, 2026-01-01" "$GREEN"; commit "approved"
+edit specs/active/0001-demo.md 's/^Demo intent\.$/Demo intent, widened./'; status
+has "WARN  the spec changed after approval (@" "status: a changed Intent after approval warns"
+edit specs/plans/0001-plan.md 's/selftest, 2026-01-01/selftest, 2026-01-05/'; status
+has "note  the plan approval is not committed yet" "status: a re-approval not committed yet is named"
+commit "re-approved"; status
+hasnt "changed after approval" "status: a committed re-approval is the new baseline"
+hasnt "not committed yet" "… and is read as committed"
+edit specs/plans/0001-plan.md 's/^1\. Write app\.txt\.$/1. Write app.txt twice./'
+printf '%s\n' "" "## Amendments" "A-1 — step 1 writes twice — review round 1 — selftest, 2026-01-06" >> "$W/specs/plans/0001-plan.md"
+commit "A-1"; status
+hasnt "changed after approval" "status: a change committed with its amendment warns nothing"
+edit specs/plans/0001-plan.md 's/^1\. Write app\.txt twice\.$/1. Delete everything./'; status
+has "WARN  the plan changed after approval (@$(git -C "$W" rev-parse --short HEAD)): Ordered steps" "status: a change after a committed amendment warns again"
+reset; mkspec 0001 "In progress"; mkplan 0001 "selftest, 2026-01-01" "$GREEN"; commit "approved"; ap=$(git -C "$W" rev-parse --short HEAD)
+edit specs/plans/0001-plan.md 's/^- app\.txt$/- app.txt, lib.txt/'; commit "unrecorded change"
+printf '%s\n' "" "## Amendments" "A-1 — step wording — review round 1 — selftest, 2026-01-06" >> "$W/specs/plans/0001-plan.md"
+commit "A-1, unrelated"; status
+has "WARN  the plan changed after approval (@$ap): Files to change or add" "status: an amendment does not cover an earlier unrecorded change"
+has "(one committed after the change does not cover it), or get the plan re-approved (a new Approved by / on value)" "… and the warning names both ways out"
+printf '%s\n' "A-2 — Files gains lib.txt — review round 1 — selftest, 2026-01-07" >> "$W/specs/plans/0001-plan.md"; status
+has "WARN  the plan changed after approval (@$ap)" "status: an uncommitted amendment does not cover a committed unrecorded change"
+git -C "$W" checkout -q -- specs/plans/0001-plan.md
+rm "$W/specs/plans/0001-plan.md"; commit "plan removed"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN"; edit specs/plans/0001-plan.md 's/^- app\.txt$/- app.txt, lib.txt/'; commit "plan re-added"; status
+has "WARN  the plan changed after approval (@$ap)" "status: deleting and re-adding the plan does not reset its approval"
+# Approved content inside a fence is compared; an inline fence hides nothing.
+reset; mkspec 0001 "In progress"
+put specs/plans/0001-plan.md "# Plan 0001 — demo" "" "- Spec: \`specs/active/0001-demo.md\`" "- Status: Approved" \
+  "- Approved by / on: selftest, 2026-01-01" "" "## Files to change or add" "- app.txt" "" "## Ordered steps" \
+  "1. Clean:" '```sh' "rm -i build/" '```' '```make``` builds it' "" "## Build evidence" "$GREEN"
+commit "approved"; status
+has "→  REVIEW (fresh session" "status: a line with an inline fence does not hide the rest of the file"
+hasnt "changed after approval" "… and no change warns nothing"
+edit specs/plans/0001-plan.md 's/^rm -i build\/$/rm -rf build\//'; status
+has "WARN  the plan changed after approval (@" "status: a change inside a fenced block after approval warns"
+# Not drift: status lines, and a wrapped criterion moved out per the template.
+reset; put specs/active/0001-demo.md "# Spec 0001 — demo" "" "- Status: In progress" "" "## Intent" "Demo intent." "" \
+  "## Acceptance criteria" "- [ ] AC-1 — it works and it" "  wraps to a second line"
+mkplan 0001 "selftest, 2026-01-01" "$GREEN"; commit "approved"
+edit specs/active/0001-demo.md 's/^- Status: In progress$/- Status: Approved/'
+edit specs/plans/0001-plan.md 's/^- Status: Approved$/- Status: Superseded/'; status
+hasnt "changed after approval" "status: a spec or plan status change is not a change after approval"
+put specs/active/0001-demo.md "# Spec 0001 — demo" "" "- Status: In progress" "" "## Intent" "Demo intent." "" \
+  "## Acceptance criteria" "- [ ] ~~AC-1 — it works and it" "  wraps to a second line~~ → moved to B-1 | selftest, 2026-01-02, why"; status
+hasnt "changed after approval" "status: a wrapped criterion moved out per the template is not a change"
+edit specs/active/0001-demo.md 's/wraps to a second line~~/wraps to a third line~~/'; status
+has "WARN  the spec changed after approval (@" "status: a change on a criterion's continuation line warns"
+has "(a new Approved by / on value in the plan; same day: add re-approved)" "… and says how a same-day re-approval is written"
+put specs/active/0001-demo.md "# Spec 0001 — demo" "" "- Status: In progress" "" "## Intent" "Demo intent." "" \
+  "## Acceptance criteria" "- [ ] ~~AC-1 — it works and it" "  wraps to a second line~~"; status
+has "WARN  the spec changed after approval (@" "status: a struck criterion without a moved-to tail is a change (never waived)"
+
+reset; put specs/done/0001-demo.md "# Spec 0001 — demo" "" "- Status: Shipped"; status
+has "0001  demo  shipped" "status: a spec in specs/done/ is shipped"
+reset; mkspec 0001 "In progress"; status
+has "unclear: the spec is In progress but has no plan" "status: a state outside the rules is unclear, not a stage"
+reset; mkspec 0001 Draft; mkplan 0001 "—"; status
+has "unclear: a plan exists but the spec is Draft" "status: a plan for a Draft spec is unclear"
+# --json: the same rows for tools, in the shape docs/commands.md documents.
+reset; mkspec 0001 Draft; put specs/done/0002-demo.md "# Spec 0002 — demo" "" "- Status: Shipped"; status --json
+exits 0 "status --json: exit 0"
+has '{"anew_status":1,"rows":[{"spec":"0001","name":"demo","spec_status":"Draft","plan_status":"—","stage":"ANALYZE","who":"human","next":"approve the spec (end of /analyze)","warnings":[],"notes":[]},{"spec":"0002","name":"demo","spec_status":"Shipped","plan_status":"","stage":"shipped","who":"","next":"","warnings":[],"notes":[]}],"notes":[]}' "status --json: exact document for a two-row workspace"
+hasnt "== ANEW status ==" "status --json: no text header"
+reset; put specs/active/0001-demo.md "# Spec 0001 — demo" "" '- Status: Dr"aft\x	y'; status --json
+has '"stage":"unclear: spec status '"'"'Dr\"aft\\x\ty'"'"' is not Draft, Approved or In progress"' "status --json: quotes, backslashes and tabs are escaped"
+reset; put specs/active/0001-demo.md "# Spec 0001 — demo" "" "- Status: Dr$(printf '\001')aft$(printf '\033')[31m"; status --json
+has "Dr\\u0001aft\\u001b[31m" "status --json: other control characters are \\u00XX"
+reset; mkspec 0001 "In progress"; mkplan 0001 "selftest, 2026-01-01" "- CHECK GREEN (full, 1 steps, 1 s) @deadbee"; status --json
+has '"warnings":["evidence @deadbee is not a commit in this repository — re-run ./scripts/check and record it"],"notes":["the plan approval is not committed yet: changes after approval cannot be checked"]' "status --json: a row carries its warnings and notes"
+reset; status --json
+has '{"anew_status":1,"rows":[],"notes":[]}' "status --json: an empty workspace is an empty list"
+# Read-only: a run with every check active leaves the working tree as it was.
+reset; mkspec 0001 "In progress"; mkplan 0001 "selftest, 2026-01-01" "$GREEN"; commit "approved"
+put app.txt changed; edit specs/plans/0001-plan.md 's/^1\. Write app\.txt\.$/1. Changed./'
+before=$(git -C "$W" status --porcelain); status; status --json; after=$(git -C "$W" status --porcelain)
+[ "$before" = "$after" ]; report $? "status: a run changes no file (git status --porcelain unchanged)"
+touch -t 202001010000 "$W/README.md"; before=$(cksum < "$W/.git/index"); status; after=$(cksum < "$W/.git/index")
+[ "$before" = "$after" ]; report $? "status: a run does not refresh .git/index (no optional locks)"
+status --jsno
+exits 2 "status: unknown argument";               has "usage: scripts/status [--json]" "status: unknown argument prints the usage"
+
+# --- scripts/gate: the same copy; gate commits as the fixture's git user ---
+gate() { run sh "$W/scripts/gate" "$@"; }
+TODAY=$(date +%Y-%m-%d)
+git -C "$W" config user.name selftest; git -C "$W" config user.email selftest@example.invalid
+plan_file() { cat "$W/specs/plans/0001-plan.md"; }
+commits() { git -C "$W" rev-list --count HEAD; }
+echo "== scripts/gate =="
+reset; mkspec 0001 Draft; commit "draft"; c0=$(commits); gate approve-spec 0001
+exits 0 "gate approve-spec: a Draft spec is approved"
+has "approve-spec 0001: spec approved — specs/active/0001-demo.md @" "gate approve-spec: names what, where and the commit"
+grep -q '^- Status: Approved$' "$W/specs/active/0001-demo.md"; report $? "gate approve-spec: the spec reads Status: Approved"
+[ "$(commits)" -eq $((c0 + 1)) ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "gate approve-spec: one commit, nothing left uncommitted"
+status; has "→  PLAN (Developer)" "gate approve-spec: status moves on to PLAN"
+gate approve-spec 0001
+exits 1 "gate approve-spec: refused on an approved spec";   has "0001 is at PLAN (Developer); approve-spec decides ANALYZE" "… naming the stage it found"
+gate approve-plan 0001
+exits 1 "gate approve-plan: refused without a plan";        has "no plan specs/plans/0001-plan.md" "… and says so"
+# approve-plan on the template's own approval line (a comment spanning two lines)
+put specs/plans/0001-plan.md "# Plan 0001 — demo" "" "- Spec: \`specs/active/0001-demo.md\`" "- Status: Awaiting approval" \
+  "- Approved by / on: — <!-- This line IS the plan gate record: \"<name>, <YYYY-MM-DD>\", written" \
+  "  at the end of /plan on human approval. While it is empty (\"—\"), /build refuses to start. -->" "" \
+  "## Files to change or add" "- app.txt" "" "## Ordered steps" "1. Write app.txt." "" "## Build evidence"
+c0=$(commits); gate approve-plan 0001
+exits 0 "gate approve-plan: the template's approval line is filled"
+grep -q "^- Approved by / on: selftest, $TODAY\$" "$W/specs/plans/0001-plan.md" && grep -q '^- Status: Approved$' "$W/specs/plans/0001-plan.md" \
+  && ! grep -q 'refuses to start' "$W/specs/plans/0001-plan.md"; report $? "gate approve-plan: Status and Approved by / on written, the spanning comment dropped"
+has "committed with your uncommitted edits to specs/plans/0001-plan.md" "gate approve-plan: an uncommitted plan is committed as it is, and named"
+[ "$(commits)" -eq $((c0 + 1)) ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "gate approve-plan: one commit"
+status; has "→  BUILD (Developer)" "gate approve-plan: status reads BUILD"
+hasnt "not committed yet" "gate approve-plan: status reads the approval as committed"
+# re-approval clears a spec drift warning
+mkspec 0001 "In progress"; edit specs/active/0001-demo.md 's/^1\. It works\.$/1. It works well./'; commit "spec change"; status
+has "the spec changed after approval" "gate approve-plan: (a spec change after approval warns)"
+gate approve-plan 0001
+exits 0 "gate approve-plan: a re-approval is written"
+grep -q "^- Approved by / on: selftest, $TODAY (re-approved)\$" "$W/specs/plans/0001-plan.md"; report $? "gate approve-plan: the same day adds (re-approved)"
+status; hasnt "changed after approval" "gate approve-plan: the re-approval clears the drift warning"
+gate approve-plan 0001
+exits 1 "gate approve-plan: a second re-approval the same day is refused"
+reset; mkspec 0001 Draft; mkplan 0001 "—"; commit "x"; gate approve-plan 0001
+exits 1 "gate approve-plan: refused while the spec is Draft"; has "the spec is Draft" "… naming the spec status"
+# triage
+reset; mkspec 0001 "In progress"; mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "" "## Amendments"; commit "evidence"
+gate triage 0001 --verify
+exits 1 "gate triage: a VERIFY round is refused at REVIEW"
+gate triage 0001 --review --finding "M-1 Medium — wrong total" real "" --finding "L-2 Low — naming" noise "matches the domain word"
+exits 0 "gate triage: a review round is written"
+plan_file | grep -q "^### Review round 1 — selftest, $TODAY\$"; report $? "gate triage: the heading follows the template, round 1"
+plan_file | awk '/^## Triage/{t=1} /^## Amendments/{if (t && seen) ok=1; t=0} t && /^\| L-2 Low/{seen=1} END{exit !ok}'; report $? "gate triage: the table sits inside ## Triage, before the next section"
+status; has "→  FIX ROUND (Developer)" "gate triage: status reads the written round (FIX ROUND for an open real finding)"
+put app.txt fixed; commit "fix: m-1 [plan 0001/fix-1]"
+sed "s/^| M-1 Medium — wrong total | real |  |\$/| M-1 Medium — wrong total | real | fix-1 |/" "$W/specs/plans/0001-plan.md" > "$TMP/p" && cat "$TMP/p" > "$W/specs/plans/0001-plan.md"; commit "note"
+gate triage 0001 --review
+exits 0 "gate triage: a clean re-review is written"
+plan_file | grep -q "^### Review round 2 — selftest, $TODAY\$"; report $? "gate triage: the next round number"
+status; has "→  VERIFY (QA)" "gate triage: a clean review round → status reads VERIFY"
+c0=$(commits); before=$(cksum < "$W/specs/plans/0001-plan.md"); ib=$(git -C "$W" diff --cached --stat)
+gate triage 0001 --verify --finding "F-1 Low" maybe "x"
+exits 2 "gate triage: an unknown verdict";                 has "verdict 'maybe'" "… is named"
+gate triage 0001 --verify --finding "F-1 Low" noise "  "
+exits 2 "gate triage: a noise verdict without a rationale"
+gate triage 0001 --verify --finding "F-1 Low" defer "later"
+exits 2 "gate triage: a defer without a B-<n>"
+gate triage 0001 --verify --finding "F-1 Low" defer "B-7"
+exits 2 "gate triage: a defer whose B-<n> the backlog does not hold"; has "B-7 is not in specs/backlog.md" "… is named"
+gate triage 0001 --verify --finding "F-1 | Low" real "x"
+exits 2 "gate triage: a '|' in a finding"
+gate triage 0001 --verify --finding "" real "x"
+exits 2 "gate triage: an empty finding";                   has "usage: scripts/gate" "… prints the usage"
+gate triage 0001 --verify --finding "F-1 Low" real
+exits 2 "gate triage: a --finding with two values"
+gate triage 0001 --verify --finding "F-1 Low
+second line" real "x"
+exits 2 "gate triage: a line break in a finding";          has "a tab or a line break" "… is named"
+gate triage 0001 --verify --finding "F-1 Low" noise "a	tab"
+exits 2 "gate triage: a tab in a note"
+[ "$(commits)" -eq "$c0" ] && [ "$(cksum < "$W/specs/plans/0001-plan.md")" = "$before" ] && [ "$(git -C "$W" diff --cached --stat)" = "$ib" ]
+report $? "gate triage: bad input leaves the plan, the index and the history unchanged"
+put specs/backlog.md "# Backlog" "" "- **B-7** — later"; commit "backlog"
+gate triage 0001 --verify --finding "F-1 Low — slow" defer "B-7" --finding "I-2 Info — flaky?" investigate "QA"
+exits 0 "gate triage: a defer naming a backlog entry is written"
+status; has "unclear: investigate open — I-2" "gate triage: status reads the investigate"
+gate triage 0001 --verify --finding "I-2 Info — flaky?" noise "QA: one-off runner timeout"
+exits 0 "gate triage: an investigate is answered by a new round"
+plan_file | grep -q "^### VERIFY round 2 — selftest, $TODAY\$"; report $? "gate triage: VERIFY rounds are numbered apart from review rounds"
+status; has "→  SHIP (human)" "gate triage: a VERIFY round with no real finding → SHIP"
+# ship
+put specs/active/0001-demo.md "# Spec 0001 — demo" "" "- Status: In progress" "- Mode: lite" "- Plan: \`specs/plans/0001-plan.md\`" \
+  "- Self-critique: done" "" "## Intent" "Demo intent." "" "## Requirements" "1. It works well." "" "## Acceptance criteria" \
+  "- [ ] AC-1 — it works" "- [ ] ~~AC-2 — it flies~~ → moved to B-7 — selftest, 2026-01-01, later" "" "## Definition of Done" "- [ ] Docs updated"
+sed "s/@$BASE\$/@$(git -C "$W" rev-parse HEAD)/" "$W/specs/plans/0001-plan.md" > "$TMP/p" && cat "$TMP/p" > "$W/specs/plans/0001-plan.md"
+commit "spec ready, evidence after the fix"; gate approve-plan 0001 >/dev/null 2>&1
+put specs/notes.md staged; git -C "$W" add specs/notes.md; c0=$(commits); gate ship 0001
+exits 0 "gate ship: a spec at SHIP is shipped"
+[ -f "$W/specs/done/0001-demo.md" ] && [ ! -e "$W/specs/active/0001-demo.md" ]; report $? "gate ship: the spec moved to specs/done/"
+d="$W/specs/done/0001-demo.md"
+grep -q '^- Status: Shipped$' "$d" && grep -q '^- \[x\] AC-1 — it works$' "$d" && grep -q '^- \[ \] ~~AC-2' "$d" && grep -q '^- \[x\] Docs updated$' "$d"
+report $? "gate ship: Shipped, the criterion ticked, the struck one left, the DoD ticked"
+plan_file | grep -q '^- Spec: `specs/done/0001-demo.md`$'; report $? "gate ship: the plan's Spec line points at the new path"
+[ "$(commits)" -eq $((c0 + 1)) ] && git -C "$W" show --stat --format= HEAD | grep -q 'specs/{active => done}/0001-demo.md'
+report $? "gate ship: one commit that records the move"
+[ "$(git -C "$W" status --porcelain)" = "A  specs/notes.md" ]; report $? "gate ship: an unrelated staged file stays staged and out of the commit"
+git -C "$W" reset -q specs/notes.md; rm -f "$W/specs/notes.md"
+ship_doctor() { run sh -c 'unset ANEW_TARGET_REF GITHUB_BASE_REF GITHUB_EVENT_PATH; ANEW_BASE_REF=HEAD~1; export ANEW_BASE_REF; exec sh "$0" --strict' "$W/scripts/doctor"; }
+ship_doctor; exits 0 "gate ship: doctor --strict is green on the result (base: before the ship)"; hasnt "new ship" "… no new-ship finding"
+hasnt "moved criterion" "… the moved-out criterion included";  hasnt "is not marked 'Status: Shipped'" "… and the status check"
+sed 's/^- \[x\] AC-1/- [ ] AC-1/' "$d" > "$TMP/p" && cat "$TMP/p" > "$d"; ship_doctor
+has "unchecked criterion in a new ship: specs/done/0001-demo.md AC-1" "… (doctor does judge this ship: an unticked criterion fails it)"
+git -C "$W" checkout -q -- specs/done/0001-demo.md
+status; has "0001  demo  shipped" "gate ship: status reads shipped"
+gate ship 0001
+exits 1 "gate ship: a shipped spec is refused";            has "0001 is shipped" "… and says so"
+reset; mkspec 0001 "In progress"; mkplan 0001 "selftest, 2026-01-01" "$GREEN"; commit "evidence"; gate ship 0001
+exits 1 "gate ship: refused at REVIEW";                    has "ship decides SHIP" "… naming the stage it decides"
+reset; mkspec 0001 "In progress"; mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### VERIFY round 1 — selftest, 2026-01-02"
+commit "verify"; put app.txt changed; commit "code after the evidence"; gate ship 0001
+exits 1 "gate ship: refused with a status warning";        has "has a status warning" "… and says so"
+# a spec at SHIP: <spec lines…>; the plan's evidence @BASE, a clean VERIFY round, B-7 in the backlog
+shipfx() { reset; put specs/active/0001-demo.md "$@"; put specs/backlog.md "# Backlog" "" "- **B-7** — later"
+  mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### VERIFY round 1 — selftest, 2026-01-02"; commit "at ship"; }
+shipfx "# Spec 0001 — demo" "" "- Status: In progress" "- Mode: lite" "- Plan: \`specs/plans/0001-plan.md\`" "- Source: T-1" "" \
+  "## Intent" "Demo." "" "## Changed behavior" "- [ ] CB-1 — a" "- [ ] CB-2 — b" "" "## Preserved behavior" "- [ ] PB-1 — c" "" \
+  "## Definition of Done" "- [ ] Spec moved to \`specs/done/\`"
+gate ship 0001
+exits 0 "gate ship: a mini spec is shipped"
+d="$W/specs/done/0001-demo.md"
+grep -q '^- \[x\] CB-1' "$d" && grep -q '^- \[x\] CB-2' "$d" && grep -q '^- \[x\] PB-1' "$d"; report $? "gate ship: a mini spec's CB-/PB- criteria are ticked"
+ship_doctor; exits 0 "gate ship: doctor --strict is green on a shipped mini spec"; hasnt "unchecked criterion" "… no unchecked criterion"
+shipfx "# Spec 0001 — demo" "" "- Status: In progress" "" "## Acceptance criteria" "- [ ] AC-1 — the ~~old~~ new total" \
+  "* [ ] AC-2 — a star bullet" "- [ ] ~~AC-3 — gone~~ -> moved to B-7 — selftest, 2026-01-01, later" \
+  "- [ ] AC-4 — the quoted \`→ moved to B-7\` marker" "" "## Definition of Done" "- [ ] Docs"
+gate ship 0001
+exits 0 "gate ship: criterion forms doctor reads are shipped"
+grep -q '^- \[x\] AC-1 — the ~~old~~ new total$' "$d" && grep -q '^\* \[x\] AC-2' "$d" && grep -q '^- \[ \] ~~AC-3' "$d"
+report $? "gate ship: a strike in the prose and a star bullet are ticked; an ASCII -> move is left"
+grep -q '^- \[x\] AC-4 — the quoted' "$d"; report $? "gate ship: a marker inside backticks is quoted text, so the criterion is ticked"
+ship_doctor; exits 0 "gate ship: doctor --strict is green on those forms"
+# a moved-out criterion doctor would fail is refused before anything is written
+for mv in "→ moved to nowhere|is neither B-<n> nor spec <NNNN>" "→ moved to B-99 — later|B-99: no such entry" \
+  "→ moved to spec 0001 — itself|cannot move to its own spec" "→ moved to spec 0042 — later|spec 0042: no such spec"; do
+  shipfx "# Spec 0001 — demo" "" "- Status: In progress" "" "## Acceptance criteria" "- [ ] AC-1 — ok" "- [ ] ~~AC-2 — gone~~ ${mv%%|*}" \
+    "" "## Definition of Done" "- [ ] Docs"
+  c0=$(commits); gate ship 0001
+  exits 1 "gate ship: refused for '${mv%%|*}'";           has "${mv#*|}" "… naming why"
+  [ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "… and nothing is written"
+done
+shipfx "# Spec 0001 — demo" "" "- Status: In progress" "- Sensitive area: payments" "" "## Acceptance criteria" "- [ ] AC-1 — ok" \
+  "- [ ] ~~AC-2 — gone~~ → moved to B-7 — later" "" "## Definition of Done" "- [ ] Docs"
+c0=$(commits); gate ship 0001
+exits 1 "gate ship: a move in a sensitive-area spec is refused"; has "is in a sensitive area: AC-2" "… naming it"
+[ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "… and nothing is written"
+sed 's/^- Sensitive area: payments$/- Sensitive area: none/' "$W/specs/active/0001-demo.md" > "$TMP/p" && cat "$TMP/p" > "$W/specs/active/0001-demo.md"
+commit "not sensitive"; gate ship 0001
+exits 0 "gate ship: 'Sensitive area: none' allows the move, as doctor reads it"
+shipfx "# Spec 0001 — demo" "" "- Status: In progress" "" "## Acceptance criteria" "- [ ] AC-1 — ok" "- [ ] ~~AC-2 — gone~~" \
+  "" "## Definition of Done" "- [ ] Docs"
+c0=$(commits); before=$(cksum < "$W/specs/active/0001-demo.md"); gate ship 0001
+exits 1 "gate ship: a struck criterion without a target is refused"; has "AC-2 is struck without a '→ moved to' target" "… naming it"
+[ "$(commits)" -eq "$c0" ] && [ "$(cksum < "$W/specs/active/0001-demo.md")" = "$before" ] && [ -z "$(git -C "$W" status --porcelain)" ]
+report $? "gate ship: … and nothing is written"
+shipfx "# Spec 0001 — demo" "" "- Status: In progress" "" "## Acceptance criteria" "- [ ] AC-1 — ok" "" "## Definition of Done" "- [ ] Docs"
+sed 's|^- Spec: .*|- Spec: elsewhere|' "$W/specs/plans/0001-plan.md" > "$TMP/p" && cat "$TMP/p" > "$W/specs/plans/0001-plan.md"; commit "spec line"
+gate ship 0001
+exits 1 "gate ship: a plan whose Spec line does not name the spec is refused"; has "no '- Spec:' line names specs/active/0001-demo.md" "… and says so"
+[ -f "$W/specs/active/0001-demo.md" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "gate ship: … and nothing is written"
+shipfx "# Spec 0001 — demo" "" "- Status: In progress" "" "## Acceptance criteria" "- [ ] AC-1 — ok" "" "## Definition of Done" "- [ ] Docs"
+sed 's|^- Approved by / on: .*|- Approved by / on: someone, 2026-01-03|' "$W/specs/plans/0001-plan.md" > "$TMP/p" && cat "$TMP/p" > "$W/specs/plans/0001-plan.md"
+gate ship 0001
+exits 1 "gate ship: refused while the approval is not committed"; has "approval is not committed yet" "… and says so"
+git -C "$W" checkout -q -- specs/plans/0001-plan.md
+printf '%s\n' "- [ ] Scorecard filled" >> "$W/specs/active/0001-demo.md"; gate ship 0001
+exits 0 "gate ship: uncommitted spec edits are shipped with it"
+has "committed with your uncommitted edits to specs/active/0001-demo.md" "gate ship: … and named"
+grep -q '^- \[x\] Scorecard filled$' "$d"; report $? "gate ship: … ticked as part of the DoD"
+# a failed commit (a hook) puts every file and the index back
+shipfx "# Spec 0001 — demo" "" "- Status: In progress" "" "## Acceptance criteria" "- [ ] AC-1 — ok" "" "## Definition of Done" "- [ ] Docs"
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$W/.git/hooks/pre-commit"; chmod +x "$W/.git/hooks/pre-commit"
+# a staged and an unstaged edit in both targets: the rollback must keep each where it was
+printf '%s\n' "- [ ] Staged item" >> "$W/specs/active/0001-demo.md"; printf '%s\n' "- staged note" >> "$W/specs/plans/0001-plan.md"
+git -C "$W" add specs/active/0001-demo.md specs/plans/0001-plan.md
+printf '%s\n' "- [ ] Unstaged item" >> "$W/specs/active/0001-demo.md"; printf '%s\n' "- unstaged note" >> "$W/specs/plans/0001-plan.md"
+st0=$(git -C "$W" status --porcelain); dc0=$(git -C "$W" diff --cached); dw0=$(git -C "$W" diff)
+c0=$(commits); before=$(cksum < "$W/specs/active/0001-demo.md"); pb=$(cksum < "$W/specs/plans/0001-plan.md"); gate ship 0001
+exits 1 "gate ship: a failed commit is refused";           has "git commit failed — nothing was written" "… and says nothing was written"
+[ "$(commits)" -eq "$c0" ] && [ "$(git -C "$W" status --porcelain)" = "$st0" ] && [ ! -e "$W/specs/done/0001-demo.md" ] \
+  && [ "$(cksum < "$W/specs/active/0001-demo.md")" = "$before" ] && [ "$(cksum < "$W/specs/plans/0001-plan.md")" = "$pb" ]
+report $? "gate ship: … the move, the spec, the plan and the index are as before"
+[ "$(git -C "$W" diff --cached)" = "$dc0" ] && [ "$(git -C "$W" diff)" = "$dw0" ]
+report $? "gate ship: … staged edits stay staged and unstaged ones unstaged"
+git -C "$W" reset -q --hard HEAD
+mkspec 0002 Draft; git -C "$W" add specs/active/0002-demo.md; git -C "$W" commit -qn -m draft2
+put specs/notes.md staged; git -C "$W" add specs/notes.md; gate approve-spec 0002
+exits 1 "gate approve-spec: a failed commit is refused"
+grep -q '^- Status: Draft$' "$W/specs/active/0002-demo.md" && [ "$(git -C "$W" status --porcelain)" = "A  specs/notes.md" ]
+report $? "gate approve-spec: … the spec is Draft again and an unrelated staged file stays staged"
+rm -f "$W/.git/hooks/pre-commit"; git -C "$W" reset -q specs/notes.md; rm -f "$W/specs/notes.md"; gate ship 0001
+exits 0 "gate ship: after the hook is fixed the same ship goes through"
+# an interrupt: before the commit it restores and says so; after the commit landed it undoes nothing
+interrupt_hook() {  # interrupt_hook <hook> <exit>: the hook sends TERM to gate, then exits
+  printf '%s\n' '#!/bin/sh' "kill -TERM \"\$(cat '$TMP/gate.pid')\"" "sleep 1" "exit $2" > "$W/.git/hooks/$1"
+  chmod +x "$W/.git/hooks/$1"; }
+gate_bg() { sh "$W/scripts/gate" "$@" > "$TMP/gate.out" 2>&1 & echo $! > "$TMP/gate.pid"; wait $!; rc=$?; out=$(cat "$TMP/gate.out"); }
+shipfx "# Spec 0001 — demo" "" "- Status: In progress" "" "## Acceptance criteria" "- [ ] AC-1 — ok" "" "## Definition of Done" "- [ ] Docs"
+interrupt_hook pre-commit 1; c0=$(commits); gate_bg ship 0001
+exits 130 "gate ship: an interrupt before the commit"; has "gate: interrupted — nothing was written" "… says it restored"
+[ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ] && [ -f "$W/specs/active/0001-demo.md" ]
+report $? "… and the files, the move and the index are as before"
+rm -f "$W/.git/hooks/pre-commit"; interrupt_hook post-commit 0; gate_bg ship 0001
+exits 130 "gate ship: an interrupt after the commit landed"; has "interrupted after the commit landed" "… says the commit holds the decision"
+[ "$(commits)" -eq $((c0 + 1)) ] && [ -z "$(git -C "$W" status --porcelain)" ] && [ -f "$W/specs/done/0001-demo.md" ]
+report $? "… and undoes nothing: the tree matches the new commit"
+rm -f "$W/.git/hooks/post-commit"
+# approve-plan writes both lines or neither
+reset; mkspec 0001 Approved; put specs/plans/0001-plan.md "# Plan 0001 — demo" "" "- Spec: \`specs/active/0001-demo.md\`" \
+  "- Status: Awaiting approval" "" "## Ordered steps" "1. x"; commit "plan without approval line"
+before=$(cksum < "$W/specs/plans/0001-plan.md"); gate approve-plan 0001
+exits 1 "gate approve-plan: a plan without an Approved by / on line is refused"
+[ "$(cksum < "$W/specs/plans/0001-plan.md")" = "$before" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "gate approve-plan: … and nothing is written"
+# state and arguments
+reset; mkspec 0001 Draft; commit "draft"; git -C "$W" config user.name ""; gate approve-spec 0001
+exits 1 "gate: refused without a git user name";           has "user.name is empty" "… and says so"
+git -C "$W" config user.name selftest
+gate approve-spec 0002
+exits 1 "gate: refused for an unknown spec";               has "no spec 0002 in specs/active/" "… and says so"
+gate approve-spec 1
+exits 2 "gate: a spec number that is not four digits"
+gate approve 0001
+exits 2 "gate: an unknown gate";                           has "usage: scripts/gate" "… prints the usage"
+gate approve-spec 0001 --now
+exits 2 "gate: an unknown argument"
+rm -rf "$TMP/ng"; mkdir -p "$TMP/ng"; cp -R "$W/scripts" "$W/specs" "$TMP/ng/"
+run sh "$TMP/ng/scripts/gate" approve-spec 0001
+exits 1 "gate: refused without git";                       has "no git history" "… and says so"
+grep -q '^- Status: Draft$' "$TMP/ng/specs/active/0001-demo.md"; report $? "gate: without git nothing is written"
+
+# approve-spec and open questions (spec 0018): a marker refuses, naming its line; nothing is written.
+# ncspec (the doctor section) holds every form doctor does not count: gate's copy must agree.
+reset; ncspec specs/active/0001-demo.md Draft "2. Due date: [NEEDS CLARIFICATION: which day?]"; commit "draft with a question"
+l1=$(ncline specs/active/0001-demo.md "which day"); c0=$(commits); cp "$W/specs/active/0001-demo.md" "$TMP/nc-before.md"
+gate approve-spec 0001
+exits 1 "gate approve-spec: refused while a [NEEDS CLARIFICATION] marker remains"
+has "specs/active/0001-demo.md has open questions — [NEEDS CLARIFICATION] at line(s) $l1; resolve them first" "gate approve-spec: … naming the marker's line"
+cmp -s "$W/specs/active/0001-demo.md" "$TMP/nc-before.md" && [ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ]
+report $? "gate approve-spec: a refusal on a marker writes and commits nothing"
+edit specs/active/0001-demo.md 's/\[NEEDS CLARIFICATION: which day?\]/Friday/'; commit "question answered"; gate approve-spec 0001
+exits 0 "gate approve-spec: approved once the marker is resolved"
+reset; ncspec specs/active/0001-demo.md Draft; commit "draft, markers only where they do not count"; gate approve-spec 0001
+exits 0 "gate approve-spec: markers in comments, fences and backticks do not refuse (the same as doctor)"
+
+# --- the Approvals rule (spec 0019): the base runs under Approvals: human (above); these cases set
+# the rule as each needs, on the same git-initialised copy ---
+echo "== auto gates (spec 0019) =="
+appr() {  # appr <value|none>: the fixture's Approvals line, replaced (none: removed)
+  grep -v '^\*\*Approvals:' "$W/AGENTS.md" > "$W/.a"; mv "$W/.a" "$W/AGENTS.md"
+  [ "$1" = none ] || printf '**Approvals: %s**\n' "$1" >> "$W/AGENTS.md"; }
+pfx() {  # pfx <approvals> [spec line…]: spec 0001 Approved, its plan awaiting approval, committed
+  reset; appr "$1"; shift; mkspec 0001 Approved
+  [ $# -eq 0 ] || printf '%s\n' "$@" >> "$W/specs/active/0001-demo.md"
+  mkplan 0001 "—"; commit "fixture"; }
+rfx() {  # rfx <approvals> [spec line…]: spec 0001 In progress, plan approved, green evidence → REVIEW
+  reset; appr "$1"; shift; mkspec 0001 "In progress"
+  [ $# -eq 0 ] || printf '%s\n' "$@" >> "$W/specs/active/0001-demo.md"
+  mkplan 0001 "selftest, 2026-01-01" "$GREEN"
+  put specs/backlog.md "# Backlog" "" "- **B-7** — later — Deferred by: auto, $TODAY, Low/Info round limit (2)"
+  commit "fixture"; }
+fixc() { printf '%s\n' "$1" >> "$W/app.txt"; commit "fix $1 [plan 0001/fix-$1]"; }
+
+# AC-5, AC-1: the plan approval is the rule's — after an independent plan check, recorded by gate
+pfx auto; status
+has "→  PLAN (agent (auto))" "auto gates: status who at an unapproved plan is agent (auto)"
+has "gate triage 0001 --plan --auto" "auto gates: … next names the plan check and how it is recorded"
+status --json;     has '"who":"agent (auto)"' "auto gates: status --json who is agent (auto)"
+c0=$(commits); gate approve-plan 0001 --auto
+exits 1 "auto gates: approve-plan --auto without a plan check is refused"; has "no plan check in specs/plans/0001-plan.md" "… naming why"
+[ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "… and nothing is written"
+gate triage 0001 --plan --auto
+exits 0 "auto gates: a clean plan-check round is recorded"
+plan_file | grep -q "^### Plan check round 1 — auto, $TODAY · plan [0-9][0-9]*$"; report $? "… with its heading: auto, the date and the plan's cksum"
+plan_file | awk '/^## Plan check/ { p = NR } /^## Build evidence/ { b = NR } END { exit !(p && b && p < b) }'; report $? "… in a ## Plan check section before ## Build evidence"
+git -C "$W" log -1 --format=%s | grep -qF "gate: triage 0001 — Plan check round 1 (0 finding(s)) — auto"; report $? "… committed as auto"
+status;            has "→  PLAN (agent (auto))" "auto gates: a plan-check round is not a triage record (status stays at PLAN)"
+gate approve-plan 0001 --auto
+exits 0 "auto gates: approve-plan --auto after a clean check"
+grep -q "^- Approved by / on: auto, $TODAY$" "$W/specs/plans/0001-plan.md"; report $? "AC-1: the plan reads Approved by / on: auto, <date>"
+status;            has "plan: Approved (auto)  →  BUILD (Developer)" "AC-1: status reads the plan approved and shows who approved (auto)"
+gate approve-plan 0001 --auto
+exits 1 "auto gates: an automatic re-approval is refused"; has "a re-approval is the human's" "… naming why"
+sed 's/^- Status: Approved$/- Status: In progress/' "$W/specs/active/0001-demo.md" > "$W/.s"; mv "$W/.s" "$W/specs/active/0001-demo.md"
+doctor;            hasnt "build started without recorded plan approval" "AC-1: doctor reads the auto approval as an approval (spec In progress)"
+sed 's/^- Approved by \/ on: auto, .*/- Approved by \/ on: —/' "$W/specs/plans/0001-plan.md" > "$W/.p"; mv "$W/.p" "$W/specs/plans/0001-plan.md"
+doctor;            has "build started without recorded plan approval" "AC-1: … the same check, without it, warns (the assertion can fail)"
+
+# the plan check: stale, open findings, Critical, the round limit
+pfx auto; gate triage 0001 --plan --auto
+sed 's/^1\. Write app\.txt\.$/1. Write app.txt and more./' "$W/specs/plans/0001-plan.md" > "$W/.p"; mv "$W/.p" "$W/specs/plans/0001-plan.md"
+gate approve-plan 0001 --auto
+exits 1 "auto gates: a plan edited after its check is refused"; has "the plan changed after its check" "… naming why"
+pfx auto; gate triage 0001 --plan --auto --finding "M-1 the steps miss a file" real "fix in plan"
+exits 0 "auto gates: a plan-check round with a Medium finding is recorded"
+gate approve-plan 0001 --auto
+exits 1 "auto gates: an open real Medium in the newest plan check refuses approval"; has "open Medium-or-higher findings" "… naming why"
+pfx auto; gate triage 0001 --plan --auto --finding "High: the risk is not named" investigate "QA"
+gate approve-plan 0001 --auto
+exits 1 "auto gates: an open investigate High in the newest plan check refuses approval"
+pfx auto; gate triage 0001 --plan --auto --finding "L-1 a wording" real "A-1 after approval"
+gate approve-plan 0001 --auto
+exits 0 "auto gates: a real Low in the plan check does not hold the approval"
+pfx auto; c0=$(commits); gate triage 0001 --plan --auto --finding "C-1 the design loses data" real "re-plan"
+exits 1 "AC-3: a Critical plan-check finding is refused with --auto"; has "a Critical finding — this round goes to the human" "… naming why"
+[ "$(commits)" -eq "$c0" ]; report $? "… and nothing is written"
+gate triage 0001 --plan --finding "C-1 the design loses data" real "re-plan"
+exits 0 "auto gates: the human records a Critical plan-check round"
+status;            has "→  PLAN (human)" "auto gates: a Critical plan-check finding gives the plan approval to the human"
+has "needs the human" "… naming why"
+gate approve-plan 0001 --auto
+exits 1 "auto gates: approve-plan --auto refused while status gives it to the human"
+pfx auto; gate triage 0001 --plan --auto; gate triage 0001 --plan --auto
+gate triage 0001 --plan --auto --finding "M-1 still missing a file" real "fix in plan"
+status;            has "→  PLAN (human)" "auto gates: 3 plan-check rounds with an open Medium → the human (R-06)"
+has "R-06" "… naming R-06"
+pfx auto; gate triage 0001 --plan --auto; gate triage 0001 --plan --auto; gate triage 0001 --plan --auto; gate triage 0001 --plan --auto
+exits 1 "auto gates: a fourth plan-check round is refused with --auto"; has "past 3 plan-check rounds — R-06" "… naming R-06"
+
+# AC-2: a sensitive area keeps every gate the human's
+pfx auto "" "- Sensitive area: payments"; status
+has "→  PLAN (human)" "AC-2: status gives a sensitive spec's plan approval to the human"
+c0=$(commits); gate triage 0001 --plan --auto
+exits 1 "AC-2: triage --plan --auto on a sensitive spec is refused"; has "declares a sensitive area — every gate stays the human's" "… naming why"
+gate approve-plan 0001 --auto
+exits 1 "AC-2: approve-plan --auto on a sensitive spec is refused"; has "declares a sensitive area" "… naming why"
+rfx auto "" "- Sensitive area: payments"; c0=$(commits); gate triage 0001 --review --auto --finding "H-1 a" real "fix-1"
+exits 1 "AC-2: triage --review --auto on a sensitive spec is refused"
+[ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "… and nothing is written"
+
+# AC-4, AC-6: Approvals human, an unreadable value, no line, a line only in prose or a comment
+pfx human; status; has "→  PLAN (human)" "AC-4: Approvals: human → status gives the plan approval to the human"
+gate approve-plan 0001 --auto
+exits 1 "AC-4: Approvals: human refuses approve-plan --auto"; has "AGENTS.md says Approvals: human" "… naming the line"
+gate triage 0001 --plan --auto; exits 1 "AC-4: Approvals: human refuses triage --plan --auto"
+has "AGENTS.md says Approvals: human" "… naming the line"
+rfx human; c0=$(commits); gate triage 0001 --review --auto --finding "H-1 a" real "fix-1"
+exits 1 "AC-4: Approvals: human refuses triage --review --auto (at REVIEW, where status alone would not)"
+has "AGENTS.md says Approvals: human — this gate is the human's" "… naming the line"
+[ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "AC-4: … and nothing is written"
+pfx human
+doctor;            has "ok    approvals: human" "AC-6: doctor reports Approvals: human"
+pfx sometimes; status; has "→  PLAN (human)" "AC-6: an unreadable Approvals value reads as human (status)"
+gate approve-plan 0001 --auto
+exits 1 "AC-6: an unreadable Approvals value refuses --auto"; has "Approvals: 'sometimes' is neither auto nor human — read as human" "… naming the value"
+doctor;            has "WARN  AGENTS.md Approvals: 'sometimes' is neither auto nor human — read as human" "AC-6: doctor warns on an unreadable value"
+pfx none; status;  has "→  PLAN (agent (auto))" "AC-6: no Approvals line reads as auto"
+doctor;            has "ok    approvals: auto (no Approvals line — the default)" "AC-6: doctor names the default"
+pfx auto; doctor;  has "ok    approvals: auto (plan approval and triage" "AC-6: doctor reports Approvals: auto"
+pfx none; printf '%s\n' 'Prose: `**Approvals: human**` restores the gates.' '<!--' '**Approvals: human**' '-->' >> "$W/AGENTS.md"; status
+has "→  PLAN (agent (auto))" "auto gates: an Approvals line in prose or inside a comment is not the line"
+for l in '- **Approvals: human**' '  **Approvals: human**' 'Approvals: human' '**Approvals:** human' \
+         '**Approvals**: human' '1. **Approvals: human**' '> **Approvals: human**' '## Approvals: human' \
+         '*Approvals: human*' '__Approvals: human__' 'approvals: human' '**Approvals: auto or human**'; do
+  pfx none; printf '%s\n' "$l" >> "$W/AGENTS.md"; status
+  has "→  PLAN (human)" "auto gates: '$l' is read as human (review rounds 1 and 2, M-1)"
+done
+pfx none; printf '%s\n' '1. **Approvals: auto** — the default' >> "$W/AGENTS.md"; status
+has "→  PLAN (agent (auto))" "auto gates: a numbered '**Approvals: auto** — …' line is read as auto"
+pfx none; printf '%s\n' '- **Approvals: human**' >> "$W/AGENTS.md"; gate approve-plan 0001 --auto
+has "AGENTS.md says Approvals: human" "auto gates: … and gate refuses --auto on it"
+doctor;            has "ok    approvals: human" "auto gates: … and doctor reports it"
+
+# AC-3, AC-7: triage of a review round
+rfx auto; status;  has "then TRIAGE — auto: the reviewer's recommendations, ./scripts/gate triage 0001 --review --auto" "AC-5: status's next names TRIAGE — auto under the rule"
+status --json;     has "TRIAGE — auto" "AC-5: … and in --json"
+rfx human; status; has "then TRIAGE — human (a review writes no file" "AC-5: Approvals: human → TRIAGE — human"
+rfx auto; c0=$(commits); gate triage 0001 --review --auto --finding "C-1 data loss" real "fix-1" --finding "H-1 a" real "fix-1"
+exits 1 "AC-3: a Critical finding refuses triage --auto"; has "a Critical finding — this round goes to the human: C-1 data loss" "… naming the finding"
+[ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "AC-3: … and nothing is written"
+gate triage 0001 --review --auto --finding "the parser drops X" real "fix-1"
+exits 1 "auto gates: an unreadable severity refuses triage --auto"; has "the severity of 'the parser drops X' cannot be read" "… naming the finding"
+gate triage 0001 --review --auto --finding "H-1 a" real "fix-1" --finding "Medium: b" noise "not reachable" \
+  --finding "L-1 c" defer "B-7" --finding "Info: d" noise "style"
+exits 0 "AC-3: High, Medium, Low and Info findings are written with --auto"
+plan_file | grep -q "^### Review round 1 — auto, $TODAY$"; report $? "AC-3: the round's heading is auto, <date>"
+plan_file | grep -qF "| L-1 c | defer | B-7 |"; report $? "AC-7: a defer to an entry Deferred by: auto is accepted"
+
+# the fix-round limits (R-06 after fix-3 for Medium or higher; Low/Info deferred after fix-2)
+rfx auto; fixc 1; fixc 2; gate triage 0001 --review --auto --finding "L-1 still a nit" real "fix-3"
+exits 1 "auto gates: a real Low after fix-2 is refused"; has "Low/Info round limit (2) — defer it" "… naming the rule"
+gate triage 0001 --review --auto --finding "L-1 still a nit" investigate "QA"
+exits 1 "auto gates: an investigate Low after fix-2 is refused too (review round 1, L-2)"; has "Low/Info round limit (2)" "… naming the rule"
+gate triage 0001 --review --auto --finding "L-1 still a nit" defer "B-7"
+exits 0 "auto gates: … deferred, it passes the limit"; hasnt "round limit" "… with no limit named"
+fixc 3; gate triage 0001 --review --auto --finding "M-1 still open" real "fix-4"
+exits 1 "auto gates: a real Medium after fix-3 is refused"; has "past 3 fix rounds — R-06, the human decides" "… naming R-06"
+rfx auto; fixc 1; fixc 2; fixc 3; gate triage 0001 --review --finding "M-1 still open" real "fix-4"
+exits 0 "auto gates: without --auto the human decides past fix-3 (review round 1, L-1)"; hasnt "past 3 fix rounds" "… with no limit named"
+
+# AC-9: --auto only where the rule decides; without it, as in v1.35
+pfx auto; gate approve-spec 0001 --auto
+exits 2 "auto gates: approve-spec --auto is a usage error"; has "the spec and the ship stay the human's" "… naming why"
+gate ship 0001 --auto; exits 2 "auto gates: ship --auto is a usage error"
+pfx none; gate approve-plan 0001
+exits 0 "AC-9: no Approvals line, approve-plan without --auto approves as the human"
+grep -q "^- Approved by / on: selftest, $TODAY$" "$W/specs/plans/0001-plan.md"; report $? "AC-9: … under the human's name"
+rfx none; gate triage 0001 --review --finding "C-1 data loss" real "fix-1"
+exits 0 "AC-9: without --auto, a human records a Critical round as before"
+plan_file | grep -q "^### Review round 1 — selftest, $TODAY$"; report $? "AC-9: … under the human's name"
+
+# The copies stay the same text (plan 0019, Risk 1, L-2, I-1); sev() reads severity as status's severity().
+for f in approvals sensitive sev plancheck clean_in region; do
+  sed -n "/^$f() {/,/^}/p" "$ROOT/scripts/gate" > "$TMP/fn-gate"; sed -n "/^$f() {/,/^}/p" "$ROOT/scripts/status" > "$TMP/fn-status"
+  out=$(diff "$TMP/fn-gate" "$TMP/fn-status"); [ -s "$TMP/fn-gate" ] && [ -z "$out" ]; report $? "auto gates: gate's and status's $f are the same text"
+done
+sed -n '/^approvals() {/,/^}/p' "$ROOT/scripts/doctor" > "$TMP/fn-doctor"; sed -n '/^approvals() {/,/^}/p' "$ROOT/scripts/gate" > "$TMP/fn-gate"
+out=$(diff "$TMP/fn-doctor" "$TMP/fn-gate"); [ -s "$TMP/fn-doctor" ] && [ -z "$out" ]; report $? "auto gates: doctor's and gate's approvals are the same text"
+{ sed -n '/^sev() {/,/^}/p' "$ROOT/scripts/gate"; sed -n '/^severity() {/,/^}/p' "$ROOT/scripts/status"; } > "$TMP/fn-sev"
+out=$(sh -c '. "$1"; for s in "C-1 x" "H-2 x" "M-3 x" "L-4 x" "I-5 x" "Info-6 x" "Critical: x" "High x" "medium: x" "Low x" "info x" "**High** x" "the info banner is wrong" "x high"; do
+  a=$(sev "$s"); b=$(severity "$s"); case "$a" in critical) a=high ;; esac; [ "$a" = "$b" ] || echo "differs: $s ($a / $b)"; done' sh "$TMP/fn-sev")
+[ -z "$out" ]; report $? "auto gates: sev() reads every severity as status's severity() does (Critical kept apart)"
+
+# AC-8: the rule is written where the gates are described — the template only: a project owns its
+# README, CHANGELOG, adapters and backlog (plan check round 2, M-6). The template is told by
+# .anew-dev/, not by an unconfigured AGENTS.md, which an adopted project also has (spec 0024, B-60).
+if [ -f "$ROOT/.anew-dev/README.md" ]; then
+  while IFS='|' read -r f t; do
+    [ -n "$f" ] || continue
+    out=$(grep -c -F -- "$t" "$ROOT/$f" 2>&1); [ "${out:-0}" -gt 0 ] 2>/dev/null; report $? "auto gates: the rule is written in $f ($t)"
+    tmpl_scan=$((tmpl_scan + 1))
+  done <<'SCAN'
+AGENTS.md|**Approvals: auto**
+AGENTS.md|by the recorded result of an independent plan check
+AGENTS.md|the recorded `auto` decision
+workflows/README.md|**[GATE: approvals]**
+workflows/README.md|every gate stays the human's
+workflows/feature-development.md|**[GATE: approvals]**
+workflows/feature-development.md|still reported after fix-2 is deferred
+workflows/feature-development.md|a round with a Critical finding, and every round in a sensitive area, is the human's
+workflows/segments.md|**[GATE: approvals]**
+workflows/bug-fix.md|**[GATE: approvals]**
+workflows/refactor.md|**[GATE: approvals]**
+workflows/change-request.md|**[GATE: approvals]**
+workflows/bootstrap.md|Approvals (default `auto`
+prompts/bootstrap.md|set the Mode, Approvals and Language lines
+prompts/review.md|## Plan check
+prompts/review.md|verdict recommendation
+prompts/verify.md|verdict recommendation
+prompts/plan.md|never your own
+docs/commands.md|`--auto` (spec 0019)
+docs/commands.md|Spec approval and ship are never automated
+docs/roles/README.md|follow the Approvals rule
+docs/domain.md|every gate stays the human's
+specs/plans/TEMPLATE.md|## Plan check
+specs/backlog.md|Deferred by: <name, or auto>
+.github/pull_request_template.md|by the Approvals rule
+README.md|follow the Approvals rule
+adapters/claude-code/.claude/commands/new-feature.md|Approvals rule in AGENTS.md
+adapters/codex/skills/new-feature/SKILL.md|Approvals rule in AGENTS.md
+adapters/cursor/commands/new-feature.md|Approvals rule in AGENTS.md
+adapters/github-copilot/prompts/new-feature.prompt.md|Approvals rule in AGENTS.md
+adapters/claude-code/.claude/agents/reviewer.md|Triage follows the Approvals rule
+adapters/github-copilot/agents/reviewer.agent.md|Triage follows the Approvals rule
+adapters/claude-code/.claude/commands/plan.md|--plan --auto
+adapters/claude-code/README.md|by the Approvals rule
+adapters/generic/README.md|gate approve-plan NNNN --auto
+docs/decisions/anew/ANEW-0013-auto-gates.md|# ANEW-0013
+SCAN
+fi
+
+
+# --- fix rounds (spec 0020): status reads what a closed round's fix touched; gate follows status;
+# a clean VERIFY is recorded and gate ship says how ---
+echo "== fix rounds (spec 0020) =="
+appr human
+SENS='- Sensitive area: payments'
+sfx() {  # sfx [spec line…]: spec 0001 In progress (lines added), plan approved with evidence, committed
+  reset; mkspec 0001 "In progress"
+  [ $# -eq 0 ] || printf '%s\n' "$@" >> "$W/specs/active/0001-demo.md"
+  mkplan 0001 "selftest, 2026-01-01" "$GREEN"; commit "fixture"; }
+round1() {  # round1 <row…>: Review round 1 added to the plan, not committed
+  printf '%s\n' "" "## Triage" "### Review round 1 — selftest, 2026-01-01" "| Finding | Verdict | Note |" "|---|---|---|" "$@" \
+    >> "$W/specs/plans/0001-plan.md"; }
+lowfix() { round1 "| L-1 Low | real | fix-1 |"; commit "triage"; put app.txt fixed; commit "fix: l-1 [plan 0001/fix-1]"; }
+mkmini() {  # mkmini [header line…]: a mini spec 0001 In progress
+  put specs/active/0001-demo.md "# Spec 0001 — demo" "" "- Status: In progress" "- Mode: lite" \
+    "- Plan: \`specs/plans/0001-plan.md\`" "- Self-critique: done" "$@" "- Source: T-1" "" \
+    "## Changed behavior" "- [ ] CB-1 — it changes" "" "## Preserved behavior" "- [ ] PB-1 — it stays"; }
+minifx() { reset; mkmini "$@"; mkplan 0001 "selftest, 2026-01-01" "$GREEN"; commit "fixture"; lowfix; }
+
+# AC-1: a sensitive area re-reviews a Low/Info-only round that touched code; gate records it
+sfx "$SENS"; lowfix; status
+has "→  REVIEW (fresh session / read-only reviewer)" "fix rounds: sensitive, Low only, code touched → REVIEW"
+has "re-review the fix diff of 'Review round 1" "… on the fix diff"
+has "sensitive area (docs/domain.md): every fix round that touches more than documentation is re-reviewed" "… naming the sensitive area"
+has "read as code: app.txt" "… and the file read as code"
+gate triage 0001 --review
+exits 0 "fix rounds: gate records the second review round"
+plan_file | grep -q "^### Review round 2 — selftest, $TODAY\$"; report $? "… as Review round 2"
+status;            has "→  VERIFY (QA)" "fix rounds: a clean second review → VERIFY"
+sfx; lowfix; status
+has "→  VERIFY (QA)" "fix rounds: the same round outside a sensitive area → VERIFY"
+gate triage 0001 --review
+exits 1 "fix rounds: … where gate refuses a review round"
+
+# AC-2: a fix on documentation only goes on to VERIFY, at any severity, in any area
+for decl in "$SENS" ""; do
+  if [ -n "$decl" ]; then sfx "$decl"; where="sensitive"; else sfx; where="not sensitive"; fi
+  round1 "| M-1 Medium | real | fix-1 |"; commit "triage"; put docs/x.md fixed; commit "fix: m-1 [plan 0001/fix-1]"; status
+  has "→  VERIFY (QA)" "fix rounds ($where): a Medium round fixed in documentation only → VERIFY"
+  has "touched documentation only: VERIFY reads its diff" "… saying why ($where)"
+  gate triage 0001 --review
+  exits 1 "fix rounds ($where): gate refuses a review round there"
+  gate triage 0001 --verify
+  exits 0 "fix rounds ($where): gate records a VERIFY round there"
+done
+
+# AC-3: fail-safe — anything not clearly documentation, or not readable, is code; never VERIFY
+sfx "$SENS"; round1 "| L-1 Low | real | fix-1 |"; commit "triage"; put docs/x.md fixed; put app.txt fixed
+commit "fix: l-1 [plan 0001/fix-1]"; status
+has "→  REVIEW (fresh session" "fix rounds: a fix touching documentation and code is code";  has "read as code: app.txt" "… naming the code file"
+sfx "$SENS"; round1 "| L-1 Low | real | fix-1 |"; commit "triage"
+git -C "$W" -c user.name=selftest -c user.email=selftest@example.invalid commit -q --allow-empty -m "fix: l-1 [plan 0001/fix-1]"; status
+has "→  REVIEW (fresh session" "fix rounds: an empty labeled fix commit is not documentation only"
+has "the fix round's files could not be read: read as code" "… and says why"
+sfx "$SENS"; round1 "| L-1 Low | real | fix-1 |"; commit "triage"; put docs/x.md fixed; commit "fix: l-1 [plan 0001/fix-1]"
+status;            has "→  VERIFY (QA)" "fix rounds: sensitive, the fix on documentation only → VERIFY"
+put app.txt later; commit "tidy, no label"; status
+has "→  REVIEW (fresh session" "fix rounds: an unlabeled code commit after the round is seen"
+sfx "$SENS"; put docs/x.md fixed; commit "fix: l-1 [plan 0001/fix-1]"; put app.txt later; commit "tidy, no label"
+round1 "| L-1 Low | real | fix-1 |"; commit "triage, after the fixes"; status
+has "→  REVIEW (fresh session" "fix rounds: an unlabeled code commit before a table committed later is seen"
+sfx "$SENS"; round1 "| L-1 Low | real | fix-1 |"; put app.txt fixed; commit "triage and an unlabeled change together"
+put docs/x.md fixed; commit "fix: l-1 [plan 0001/fix-1]"; status
+has "→  REVIEW (fresh session" "fix rounds: an unlabeled code change committed with the table is seen";  has "read as code: app.txt" "… and named"
+sfx "$SENS"; round1 "| L-1 Low | real | fix-1 |"; commit "triage"; put docs/x.md fixed; commit "fix: l-1 [plan 0001/fix-1]"
+git -C "$W" mv docs/x.md app.sh; status
+has "→  REVIEW (fresh session" "fix rounds: a staged rename out of docs/ is code"
+sfx "$SENS"; round1 "| L-1 Low | real | fix-9 |"; commit "triage"; status
+has "→  FIX ROUND (Developer)" "fix rounds: a fix-k with no commit stays open";  hasnt "→  VERIFY" "… never VERIFY"
+sfx "$SENS"; lowfix
+rm -rf "$TMP/fr-nogit"; cp -R "$W" "$TMP/fr-nogit"; rm -rf "$TMP/fr-nogit/.git"; run sh "$TMP/fr-nogit/scripts/status"
+has "→  FIX ROUND (Developer)" "fix rounds: without git the fix commits cannot be seen → FIX ROUND"
+has "no git history: status cannot see the fix commits" "… with the reason";  hasnt "→  VERIFY" "… never VERIFY"
+touch -t 202001010000 "$W/app.txt"; before=$(cksum < "$W/.git/index"); status; after=$(cksum < "$W/.git/index")
+[ "$before" = "$after" ]; report $? "fix rounds: status at a closed fix round leaves .git/index untouched"
+
+# AC-4: a mini spec declares it in its header; the template's own line reads as outside
+tl=$(grep '^- Sensitive area:' "$W/specs/TEMPLATE-mini.md")
+[ -n "$tl" ]; report $? "fix rounds: the mini template has a Sensitive area line"
+minifx "$SENS"; status;   has "→  REVIEW (fresh session" "fix rounds: a mini spec declaring an area → REVIEW"
+minifx "$tl"; status;     has "→  VERIFY (QA)" "fix rounds: a mini spec with the template's line → VERIFY"
+minifx; status;           has "→  VERIFY (QA)" "fix rounds: a mini spec with no line → VERIFY"
+minifx '- Sensitive area:'; status
+has "→  REVIEW (fresh session" "fix rounds: an empty value is sensitive (fail closed)"
+
+# AC-5, AC-6: a clean VERIFY is named, recorded, and gate ship says how
+sfx; round1 "| L-2 Low | noise | rationale |"; commit "triage"; status
+has "→  VERIFY (QA)" "clean VERIFY: a review round without real findings → VERIFY"
+has "a clean VERIFY too: ./scripts/gate triage 0001 --verify (no --finding" "clean VERIFY: status names the command"
+status --json;     has '"next":"/verify in a fresh session; then record its round — a clean VERIFY too: ./scripts/gate triage 0001 --verify (no --finding' "clean VERIFY: … in --json next too"
+c0=$(commits); gate ship 0001
+exits 1 "clean VERIFY: gate ship at VERIFY is refused"
+has "a clean VERIFY is recorded with ./scripts/gate triage 0001 --verify (no --finding)" "… naming the command"
+[ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "… and nothing is written"
+gate triage 0001 --verify
+exits 0 "clean VERIFY: recorded with no finding";  has "VERIFY round 1, 0 finding(s)" "… as VERIFY round 1, 0 findings"
+status;            has "→  SHIP (human)" "clean VERIFY: status reads SHIP"
+gate ship 0001
+exits 0 "clean VERIFY: gate ship proceeds"
+rfx auto; round1 "| L-2 Low | noise | rationale |"; commit "triage"; status
+has "./scripts/gate triage 0001 --verify --auto (no --finding" "clean VERIFY (auto): status names the --auto command"
+gate triage 0001 --verify --auto
+exits 0 "clean VERIFY (auto): gate triage --verify --auto records it"
+status;            has "→  SHIP (human)" "clean VERIFY (auto): status reads SHIP"
+appr human
+
+# --- scripts/adopt: from a copy of the core, marked as an unconfigured template (so it runs the
+# same in the template and in a bootstrapped project), with the template's own files beside it ---
+echo "== scripts/adopt =="
+A="$TMP/adopt-src"
+mkdir -p "$A"
+( cd "$ROOT" && git ls-files --cached --others --exclude-standard -- $INPUT ) \
+  | grep -E '^(AGENTS\.md|\.anew-version|\.gitattributes|\.gitignore|\.github/workflows/check\.yml|\.github/pull_request_template\.md|docs/|workflows/|prompts/|scripts/|adapters/|specs/(TEMPLATE[^/]*\.md|backlog\.md|(active|done|plans)/README\.md|plans/TEMPLATE\.md)$)' \
+  | ( cd "$ROOT" && tar -cf - -T - ) | ( cd "$A" && tar -xf - )
+grep -q 'STATUS: NOT CONFIGURED' "$A/AGENTS.md" || printf '\n> **STATUS: NOT CONFIGURED.**\n' >> "$A/AGENTS.md"
+for f in .github/workflows/check.yml .github/pull_request_template.md specs/backlog.md; do
+  [ -f "$A/$f" ] || { _pd=$A/$f; mkdir -p "${_pd%/*}"; printf 'x\n' > "$A/$f"; }   # a project may have dropped one
+done
+listed() { ( cd "$1" && find . -path ./.git -prune -o -type f -print | sed 's|^\./||' | LC_ALL=C sort ); }
+expected=$( { listed "$A"; echo README.md; } | LC_ALL=C sort)
+# the template's own files: never copied
+for f in .anew-dev/plans/0001-plan.md extensions/vscode/package.json cli/package.json install.sh CHANGELOG.md LICENSE .claude/settings.local.json README.md; do
+  _pd=$A/$f; mkdir -p "${_pd%/*}"; printf 'own:%s\n' "$f" > "$A/$f"
+done
+E="$TMP/adopt-empty"; mkdir -p "$E"
+run sh "$A/scripts/adopt" "$E"
+exits 0 "adopt: into an empty folder"
+[ "$(listed "$E")" = "$expected" ]; report $? "adopt: exactly the core list, and a README.md"
+grep -q '^Built with ANEW ' "$E/README.md"; report $? "adopt: the README is the project's three lines, not the template's"
+! grep -rqE '^own:' "$E"; report $? "adopt: the template's own files (.anew-dev, extensions, cli, install.sh, CHANGELOG, LICENSE, .claude, README) are never written"
+[ ! -e "$E/.git" ]; report $? "adopt: no git state is written"
+chmodline=$(printf '%s\n' "$out" | grep '^  git add --chmod=+x ')
+for s in adopt check doctor gate status; do case " $chmodline " in *" scripts/$s "*) ;; *) chmodline="" ;; esac; done
+[ -n "$chmodline" ]; report $? "adopt: names the line that keeps the scripts executable in a commit"
+case " $chmodline " in *" scripts/ci "*" docs/ci/pre-push "*) r=0 ;; *) r=1 ;; esac; report $r "adopt: … scripts/ci and docs/ci/pre-push too (spec 0021)"
+[ -x "$E/scripts/doctor" ] && [ -x "$E/scripts/gate" ]; report $? "adopt: the scripts stay executable"
+git -C "$E" init -q
+run sh -c 'unset ANEW_TARGET_REF ANEW_BASE_REF GITHUB_BASE_REF GITHUB_EVENT_PATH; exec sh "$0"' "$E/scripts/doctor"
+has "ok    core structure complete" "adopt: doctor in the adopted folder has no structure failure"
+hasnt "FAIL" "adopt: … and no failure at all"
+P="$TMP/adopt-project"; mkdir -p "$P/docs"
+printf 'our readme\n' > "$P/README.md"; printf 'our domain\n' > "$P/docs/domain.md"; printf 'node_modules/\n' > "$P/.gitignore"
+printf '# our agents\n' > "$P/AGENTS.md"; mkdir -p "$P/scripts/lib"; printf 'x\n' > "$P/scripts/lib/util.sh"
+git -C "$P" init -q; git -C "$P" config core.autocrlf false; git -C "$P" add -A; git -C "$P" -c user.name=selftest -c user.email=selftest@example.invalid commit -qm own
+head0=$(git -C "$P" rev-parse HEAD); index0=$(cksum < "$P/.git/index")
+run sh "$A/scripts/adopt" "$P"
+exits 0 "adopt: into a project with files"
+has "kept   README.md (exists)" "adopt: an existing README is kept and named"
+has "kept   docs/domain.md (exists)" "adopt: an existing doc is kept and named"
+has "kept   .gitignore (exists)" "adopt: an existing .gitignore is kept, never overwritten"
+[ "$(cat "$P/README.md")" = "our readme" ] && [ "$(cat "$P/docs/domain.md")" = "our domain" ] && [ "$(cat "$P/.gitignore")" = "node_modules/" ]
+report $? "adopt: … each byte for byte"
+has "merge  AGENTS.md.anew into AGENTS.md" "adopt: a kept AGENTS.md gets ANEW's beside it, to merge"
+[ "$(cat "$P/AGENTS.md")" = "# our agents" ] && cmp -s "$P/AGENTS.md.anew" "$A/AGENTS.md" && cmp -s "$P/.gitignore.anew" "$A/.gitignore"
+report $? "adopt: … the project's own unchanged, the .anew files the template's"
+has "merge  .gitignore.anew into .gitignore" "adopt: a kept .gitignore is named to merge"
+hasnt "merge  docs/domain.md" "adopt: other kept files are not merge files"
+case "$(printf '%s\n' "$out" | grep '^  git add --chmod=+x ')" in *" scripts/lib"*) report 1 "adopt: the chmod line names files, not the folders under scripts/" ;; *) report 0 "adopt: the chmod line names files, not the folders under scripts/" ;; esac
+# a rerun: the files adopt wrote itself are the template's — nothing to merge; an .anew there is not replaced
+printf 'stale\n' > "$P/AGENTS.md.anew"
+run sh "$A/scripts/adopt" "$E"
+exits 0 "adopt: a rerun over its own files"
+hasnt "merge  " "adopt: a rerun over its own files asks for no merge"
+[ ! -e "$E/AGENTS.md.anew" ] && [ ! -e "$E/.gitignore.anew" ]; report $? "adopt: … and writes no .anew"
+run sh "$A/scripts/adopt" "$P"
+has "merge  AGENTS.md.anew into AGENTS.md (AGENTS.md.anew exists, not replaced" "adopt: an .anew that exists is named as not replaced"
+[ "$(cat "$P/AGENTS.md.anew")" = "stale" ]; report $? "adopt: … and left as it is"
+[ "$(git -C "$P" rev-parse HEAD)" = "$head0" ] && [ "$(cksum < "$P/.git/index")" = "$index0" ]; report $? "adopt: no commit, nothing staged"
+run sh "$A/scripts/adopt"
+exits 1 "adopt: no target"
+run sh "$A/scripts/adopt" "$TMP/adopt-none"
+exits 1 "adopt: a target that is not a folder";      has "is not a folder" "… says so"
+run sh "$A/scripts/adopt" "$A"
+exits 1 "adopt: the template itself";                has "the target is this template itself" "… says so"
+sed 's/STATUS: NOT CONFIGURED/STATUS: configured/' "$A/AGENTS.md" > "$TMP/agents" && cp "$TMP/agents" "$A/AGENTS.md"
+mkdir -p "$TMP/adopt-other"; run sh "$A/scripts/adopt" "$TMP/adopt-other"
+exits 1 "adopt: refused from a configured project";  has "is not an unconfigured ANEW template" "… says so"
+[ -z "$(ls -A "$TMP/adopt-other")" ]; report $? "adopt: … and writes nothing"
+# CI in an adopted project: every step of the extension's job after the checkout runs only where
+# the extension is (hashFiles is not available in a job-level if)
+if grep -q '^  extension:' "$ROOT/.github/workflows/check.yml" 2>/dev/null; then
+  out=$(awk '/^  [a-z]+:$/ { job = $1 } job == "extension:" && /^      - / && !/actions\/checkout/ { steps++ } job == "extension:" && /^        if: hashFiles\('"'"'extensions\/vscode\/package\.json'"'"'\) != '"''"'$/ { guards++ } END { print steps + 0, guards + 0 }' "$ROOT/.github/workflows/check.yml")
+  [ "${out% *}" -gt 0 ] && [ "${out% *}" = "${out#* }" ]; report $? "check.yml: each step of the extension job after the checkout is guarded by extensions/vscode/"
+fi
+# the CLI's job (spec 0022): every step after the checkout runs only in the template — cli/ and
+# .anew-dev/ both there — never on a project's own cli/
+if grep -q '^  cli:' "$ROOT/.github/workflows/check.yml" 2>/dev/null; then
+  out=$(awk '/^  [a-z]+:$/ { job = $1 } job == "cli:" && /^      - / && !/actions\/checkout/ { steps++ } job == "cli:" && index($0, "        if: hashFiles(\047cli/src/anew.ts\047) != \047\047 && hashFiles(\047.anew-dev/README.md\047) != \047\047") == 1 { guards++ } END { print steps + 0, guards + 0 }' "$ROOT/.github/workflows/check.yml")
+  [ "${out% *}" -gt 0 ] && [ "${out% *}" = "${out#* }" ]; report $? "check.yml: each step of the cli job after the checkout is guarded by cli/ and .anew-dev/"
+fi
+
+# --- scripts/upgrade: a base and a new release built from the core (spec 0015), a project adopted
+# from the base with every adapter installed, bootstrapped, its own changes committed ---
+echo "== scripts/upgrade =="
+UB="$TMP/up-base"; UN="$TMP/up-new"; UP="$TMP/up-project"
+mkdir -p "$UB" "$UP"
+( cd "$ROOT" && git ls-files --cached --others --exclude-standard -- $INPUT ) \
+  | grep -E '^(AGENTS\.md|\.anew-version|\.gitattributes|\.gitignore|\.github/workflows/check\.yml|\.github/pull_request_template\.md|docs/|workflows/|prompts/|scripts/|adapters/|specs/(TEMPLATE[^/]*\.md|backlog\.md|(active|done|plans)/README\.md|plans/TEMPLATE\.md)$)' \
+  | ( cd "$ROOT" && tar -cf - -T - ) | ( cd "$UB" && tar -xf - )
+grep -q 'STATUS: NOT CONFIGURED' "$UB/AGENTS.md" || printf '\n> **STATUS: NOT CONFIGURED.**\n' >> "$UB/AGENTS.md"
+for f in .github/workflows/check.yml .github/pull_request_template.md specs/backlog.md; do
+  [ -f "$UB/$f" ] || { _pd=$UB/$f; mkdir -p "${_pd%/*}"; printf 'x\n' > "$UB/$f"; }
+done
+printf 'v9.0\n' > "$UB/.anew-version"; printf 'gone\n' > "$UB/prompts/gone.md"
+cp -R "$UB" "$UN"
+printf 'v9.1\n' > "$UN/.anew-version"; rm "$UN/prompts/gone.md"
+printf '\n# v9.1\n' >> "$UN/scripts/doctor"
+for f in docs/domain.md docs/testing.md; do printf '\nv9.1 text\n' >> "$UN/$f"; done
+printf 'new\n' > "$UN/workflows/new-thing.md"
+find "$UN/adapters" -type f ! -name README.md | while IFS= read -r f; do printf '\n# v9.1\n' >> "$f"; done
+printf '# v9.1\n' > "$UN/adapters/cursor/commands/new-cmd.md"; rm "$UN/adapters/cursor/commands/adr.md"
+printf '#!/bin/sh\n# v9.1\n' > "$UN/adapters/claude-code/.claude/hooks/new-hook.sh"
+printf 'upstream\n' > "$UN/docs/new-doc.md"
+sh "$UB/scripts/adopt" "$UP" >/dev/null
+for a in claude-code github-copilot cursor codex; do sh "$UP/scripts/init" "$a" >/dev/null; done
+grep -v 'STATUS: NOT CONFIGURED' "$UP/AGENTS.md" > "$TMP/agents" && cp "$TMP/agents" "$UP/AGENTS.md"
+printf '\nour domain\n' >> "$UP/docs/domain.md"; printf '\nour architecture\n' >> "$UP/docs/architecture.md"
+printf 'ours\n' > "$UP/docs/new-doc.md"; rm "$UP/docs/security.md"; rm -rf "$UP/adapters/cursor"
+printf '\nour step\n' >> "$UP/.claude/commands/new-feature.md"   # a customized adapter file (N-1)
+ug() { git -C "$UP" -c core.safecrlf=false -c user.name=selftest -c user.email=selftest@example.invalid "$@"; }
+ug init -q; ug config core.autocrlf false; ug add -A; ug commit -qm bootstrapped
+head0=$(ug rev-parse HEAD)
+run sh "$UN/scripts/upgrade" "$UB" "$UP"
+exits 0 "upgrade: a bootstrapped project from v9.0 to v9.1"
+has "replaced scripts/doctor" "upgrade: an unchanged script is replaced"
+has "replaced docs/testing.md" "upgrade: an unchanged document is replaced"
+has "added    workflows/new-thing.md" "upgrade: a new file is added"
+has "removed  prompts/gone.md" "upgrade: a file the new release removed is removed"
+has "merge    docs/domain.md" "upgrade: a file both changed is listed to merge"
+has "kept     docs/architecture.md" "upgrade: the project's own change, nothing new upstream, is kept"
+has "kept     AGENTS.md" "upgrade: the bootstrapped AGENTS.md is kept when the release left it"
+cmp -s "$UP/scripts/doctor" "$UN/scripts/doctor" && cmp -s "$UP/docs/testing.md" "$UN/docs/testing.md" && [ ! -e "$UP/prompts/gone.md" ] && [ -f "$UP/workflows/new-thing.md" ]
+report $? "upgrade: … each written as the new release has it"
+grep -q '^our domain$' "$UP/docs/domain.md" && ! grep -q 'v9.1 text' "$UP/docs/domain.md" && grep -q '^our architecture$' "$UP/docs/architecture.md"
+report $? "upgrade: a file the project changed is never touched"
+missed=$(for d in CLAUDE.md .claude .github/copilot-instructions.md .github/prompts .github/agents .github/instructions .cursor .agents; do
+  [ -e "$UP/$d" ] && find "$UP/$d" -type f ! -name settings.local.json ! -path '*/.claude/commands/new-feature.md'; done | while IFS= read -r f; do grep -q '^# v9.1$' "$f" || echo "$f"; done)
+[ -z "$missed" ] && [ -f "$UP/.cursor/commands/review.md" ] && [ -f "$UP/.agents/skills/review/SKILL.md" ]
+report $? "upgrade: every file scripts/init installed, for each adapter, is upgraded${missed:+ — missed: $missed}"
+[ "$(head -n 1 "$UP/.anew-version")" = "v9.0" ]; report $? "upgrade: .anew-version is not written"
+[ "$(ug rev-parse HEAD)" = "$head0" ]; report $? "upgrade: nothing is committed"
+has "git add --chmod=+x" "upgrade: names the chmod line when it wrote a script"
+has " .claude/hooks/new-hook.sh" "upgrade: … and the hooks, run directly too (review round 1, L-4)"
+has " docs/ci/pre-push" "upgrade: … and the pre-push hook example (spec 0021)"
+has "merge    .claude/commands/new-feature.md" "upgrade: a customized adapter file is listed to merge, the adapter still upgraded (N-1)"
+grep -q '^our step$' "$UP/.claude/commands/new-feature.md"; report $? "upgrade: … and left as the project wrote it"
+has "to merge." "upgrade: a summary line"
+has "added    .cursor/commands/new-cmd.md" "upgrade: an installed adapter gets a file new upstream"
+has "removed  .cursor/commands/adr.md" "upgrade: … and loses one removed upstream"
+has "merge    docs/new-doc.md" "upgrade: a file the project wrote where the new release adds one is listed to merge"
+[ "$(cat "$UP/docs/new-doc.md")" = "ours" ]; report $? "upgrade: … and left as the project wrote it"
+has "kept     docs/security.md" "upgrade: a file the project deleted, unchanged upstream, is kept"
+[ ! -e "$UP/docs/security.md" ]; report $? "upgrade: … deleted"
+has "kept     adapters/cursor/commands/new-cmd.md (its folder was removed in the project)" "upgrade: nothing is put back in a folder the project removed (L-3)"
+hasnt "merge    adapters/cursor/" "upgrade: … nor listed to merge"
+[ ! -d "$UP/adapters/cursor" ]; report $? "upgrade: … the folder stays removed"
+O="$UP/.git/anew-upgrade/upgrade-v9.1.out"
+[ -f "$O" ] && grep -q '^merge    docs/domain.md' "$O" && grep -q '^Upgrade v9.0 → v9.1' "$O"
+report $? "upgrade: the answer is kept in the git directory for /upgrade (H-1)"
+[ -z "$(ug status --porcelain | grep anew-upgrade)" ]; report $? "upgrade: … never in the working tree"
+run sh "$UN/scripts/upgrade" "$UB" "$UP"
+exits 1 "upgrade: refused on uncommitted changes";   has "has uncommitted changes" "… says so"
+# a project with a file of its own named like an adapter's, never installed (L-2); a CRLF checkout (L-8)
+U2="$TMP/up-project-2"; mkdir -p "$U2"
+sh "$UB/scripts/adopt" "$U2" >/dev/null
+grep -v 'STATUS: NOT CONFIGURED' "$U2/AGENTS.md" > "$TMP/agents" && cp "$TMP/agents" "$U2/AGENTS.md"
+printf 'our own notes\n' > "$U2/CLAUDE.md"; mkdir -p "$U2/.cursor/commands"; printf 'ours\n' > "$U2/.cursor/commands/own.md"
+sed 's/$/\r/' "$U2/docs/testing.md" > "$TMP/crlf" && cp "$TMP/crlf" "$U2/docs/testing.md"
+git -C "$U2" init -q; git -C "$U2" config core.autocrlf false; git -C "$U2" -c core.safecrlf=false add -A
+git -C "$U2" -c user.name=selftest -c user.email=selftest@example.invalid commit -qm own
+run sh "$UN/scripts/upgrade" "$UB" "$U2"
+exits 0 "upgrade: a project with no adapter installed"
+hasnt " CLAUDE.md" "upgrade: a file of the project's own is no adapter: not touched, not listed"
+hasnt " .claude/" "upgrade: … and no adapter is half-installed"
+[ "$(cat "$U2/CLAUDE.md")" = "our own notes" ]; report $? "upgrade: … CLAUDE.md as it was"
+has "skipped  .cursor/ (no ANEW cursor adapter found there: if it is installed, upgrade it by hand)" "upgrade: an adapter folder with none of ANEW's files is named, not upgraded (N-1)"
+[ "$(ls "$U2/.cursor/commands")" = "own.md" ]; report $? "upgrade: … and nothing is added to it"
+has "replaced docs/testing.md" "upgrade: a CRLF copy of an unchanged file is still unchanged"
+cmp -s "$U2/docs/testing.md" "$UN/docs/testing.md"; report $? "upgrade: … and gets the new release's bytes"
+mkdir -p "$TMP/up-fake/scripts"; cp "$UN/scripts/upgrade" "$TMP/up-fake/scripts/"
+run sh "$TMP/up-fake/scripts/upgrade" "$UB" "$U2"
+exits 1 "upgrade: a script outside a release";       has "run the new release's own scripts/upgrade" "… says so"
+cp -R "$U2" "$TMP/up-nogit"; rm -rf "$TMP/up-nogit/.git"
+run sh "$UN/scripts/upgrade" "$UB" "$TMP/up-nogit"
+exits 1 "upgrade: a project that is not a git repository"; has "is not a git repository" "… says so"
+rm "$TMP/up-nogit/.anew-version"
+run sh "$UN/scripts/upgrade" "$UB" "$TMP/up-nogit"
+exits 1 "upgrade: a project without .anew-version";  has "has no .anew-version" "… says so"
+ug add -A; ug commit -qm "chore: upgrade"
+run sh "$UN/scripts/upgrade" "$UB" "$UP"
+exits 0 "upgrade: a rerun after the commit"
+hasnt "replaced " "upgrade: … replaces nothing again"
+has "merge    docs/domain.md" "upgrade: … and the merge list is unchanged"
+run sh "$UN/scripts/upgrade" "$UB"
+exits 1 "upgrade: no project"
+mkdir -p "$TMP/up-notrel"; run sh "$UN/scripts/upgrade" "$TMP/up-notrel" "$UP"
+exits 1 "upgrade: a base that is not a release";     has "is not an unconfigured ANEW release" "… says so"
+printf 'v8.0\n' > "$UP/.anew-version"; ug commit -qam v8
+run sh "$UN/scripts/upgrade" "$UB" "$UP"
+exits 1 "upgrade: a base that is not the project's version"; has "fetch v8.0 as the base" "… says so"
+printf 'v9.1\n' > "$UP/.anew-version"; ug commit -qam v91
+run sh "$UN/scripts/upgrade" "$UN" "$UP"
+exits 1 "upgrade: already on the new release";       has "is already on v9.1" "… says so"
+printf 'v9.0\n' > "$UP/.anew-version"; printf '\n> **STATUS: NOT CONFIGURED.**\n' >> "$UP/AGENTS.md"; ug commit -qam template
+run sh "$UN/scripts/upgrade" "$UB" "$UP"
+exits 1 "upgrade: refused in a project not bootstrapped";  has "run /bootstrap first" "… says so"
+
+# --- scripts/number (spec 0017): a local bare repository is the team's shared remote; clones of it
+# are the team. A lost race is made with the remote's uploadpack.hideRefs: fetch does not see the
+# tag, the push is refused because it exists — as when someone pushed it after our fetch ---
+echo "== scripts/number =="
+NR="$TMP/number"; mkdir -p "$NR"
+git -c init.defaultBranch=main init -q --bare "$NR/r.git"
+nc() { git -C "$1" config user.name selftest; git -C "$1" config user.email selftest@example.invalid
+       git -C "$1" config tag.gpgSign false; git -C "$1" config core.autocrlf false; }
+nclone() { git clone -q "$@" 2>/dev/null; for d; do :; done; nc "$d"; mkdir -p "$d/scripts"; cp "$ROOT/scripts/number" "$d/scripts/number"; }
+num()  { run sh "$1/scripts/number" ${2:+"$2"} ${3:+"$3"}; }
+last() { [ "$(printf '%s\n' "$out" | tail -n 1)" = "$1" ]; report $? "$2"; }
+nclone "$NR/r.git" "$NR/a"
+git -C "$NR/a" add -A; git -C "$NR/a" commit -qm init; git -C "$NR/a" push -q origin HEAD:main 2>/dev/null
+nclone "$NR/r.git" "$NR/b"
+num "$NR/a" spec
+exits 0 "number: the first spec number";            last 0001 "number: … is 0001, alone on the last line"
+has "reserved spec/0001 on origin" "number: … reserved on origin"
+[ "$(git -C "$NR/a" cat-file -t spec/0001)" = tag ]; report $? "number: … an annotated tag"
+[ "$(git -C "$NR/a" tag -l --format='%(contents:subject)' spec/0001)" = "spec 0001 reserved by selftest" ]; report $? "number: … whose message names who reserved it"
+num "$NR/b" spec
+last 0002 "number: a second clone, after the first, gets 0002"
+[ "$(git -C "$NR/r.git" tag -l 'spec/*' | tr '\n' ' ')" = "spec/0001 spec/0002 " ]; report $? "number: … both tags are on the remote"
+mkdir -p "$NR/b/specs/done"; printf 'x\n' > "$NR/b/specs/done/0007-x.md"
+num "$NR/b" spec
+last 0008 "number: the tree's highest counts (specs/done/0007 → 0008)"
+rm -r "$NR/b/specs"
+printf 'local\n' > "$NR/a/local.txt"; git -C "$NR/a" add local.txt; git -C "$NR/a" commit -qm unpushed
+num "$NR/a" spec
+last 0009 "number: with an unpushed commit"
+[ "$(git -C "$NR/a" rev-parse spec/0009^{commit})" = "$(git -C "$NR/a" rev-parse origin/main)" ]
+report $? "number: … the tag is on the newest commit the remote has, not on HEAD"
+! git -C "$NR/r.git" cat-file -e "$(git -C "$NR/a" rev-parse HEAD)" 2>/dev/null; report $? "number: … the unpushed commit is not uploaded"
+# a lost race
+git -C "$NR/r.git" tag spec/0010 main; git -C "$NR/r.git" config uploadpack.hideRefs refs/tags/spec/0010
+num "$NR/a" spec
+exits 0 "number: a lost race";                      last 0011 "number: … the next number is taken (0011)"
+[ -z "$(git -C "$NR/a" tag -l spec/0010)" ]; report $? "number: … no local tag of the lost number is left"
+git -C "$NR/r.git" config uploadpack.hideRefs refs/tags/spec
+for k in 12 13 14 15 16; do git -C "$NR/r.git" tag "spec/00$k" main; done
+num "$NR/a" spec
+exits 1 "number: five races lost";                  has "5 numbers taken by others while reserving (0012 0013 0014 0015 0016)" "… names them"
+[ -z "$(git -C "$NR/a" tag -l 'spec/001[2-6]')" ]; report $? "number: … and leaves no local tag"
+git -C "$NR/r.git" config --unset uploadpack.hideRefs
+printf '#!/bin/sh\necho "protected tags" >&2\nexit 1\n' > "$NR/r.git/hooks/pre-receive"; chmod +x "$NR/r.git/hooks/pre-receive"
+num "$NR/a" spec
+exits 1 "number: a push refused for another reason"; has "was refused" "… stops at once, with git's message"
+hasnt "numbers taken" "… and is not counted as a race"
+[ -z "$(git -C "$NR/a" tag -l spec/0017)" ]; report $? "number: … and leaves no local tag"
+rm "$NR/r.git/hooks/pre-receive"
+# a race the server sees: both pushes began before either landed — the hook creates spec/0017 while
+# this push is received, so the server's ref update fails with its own words, not "(already exists)"
+printf '#!/bin/sh\nunset GIT_QUARANTINE_PATH\ngit update-ref refs/tags/spec/0017 refs/heads/main "" 2>/dev/null\nexit 0\n' > "$NR/r.git/hooks/pre-receive"; chmod +x "$NR/r.git/hooks/pre-receive"
+num "$NR/a" spec
+exits 0 "number: a race the server sees";           last 0018 "number: … the next number is taken (0018)"
+hasnt "was refused" "number: … the remote is asked, the refusal is a lost race"
+[ "$(git -C "$NR/r.git" cat-file -t spec/0017 2>/dev/null)" = commit ]; report $? "number: … (the hook ran: spec/0017 on the remote is its lightweight tag, not ours)"
+rm "$NR/r.git/hooks/pre-receive"
+# push.followTags (a common global setting) widens even a push by name: only the reserved tag goes
+git -C "$NR/a" tag -a v9-private -m private origin/main; git -C "$NR/a" config push.followTags true
+num "$NR/a" spec
+exits 0 "number: with push.followTags";             last 0019 "number: … reserves 0019"
+[ -z "$(git -C "$NR/r.git" tag -l v9-private)" ]; report $? "number: … and pushes no other local tag"
+git -C "$NR/a" config --unset push.followTags; git -C "$NR/a" tag -d v9-private >/dev/null
+# ADRs: docs/decisions/, not its anew/ subfolder
+mkdir -p "$NR/a/docs/decisions/anew"; printf 'x\n' > "$NR/a/docs/decisions/0003-x.md"; printf 'x\n' > "$NR/a/docs/decisions/anew/0050-x.md"
+num "$NR/a" adr
+exits 0 "number: adr";                              last 0004 "number: … from docs/decisions/, anew/ not counted"
+git -C "$NR/r.git" rev-parse -q --verify refs/tags/adr/0004 >/dev/null; report $? "number: … reserved as adr/0004 on the remote"
+# remotes
+git -c init.defaultBranch=main init -q "$NR/solo"; nc "$NR/solo"; mkdir -p "$NR/solo/scripts"; cp "$ROOT/scripts/number" "$NR/solo/scripts/"
+git -C "$NR/solo" add -A; git -C "$NR/solo" commit -qm init
+num "$NR/solo" spec
+exits 0 "number: no remote";                        last 0001 "number: … the local number"
+has "not shared: no remote" "number: … says it is not shared"
+git -C "$NR/solo" rev-parse -q --verify refs/tags/spec/0001 >/dev/null; report $? "number: … as a local tag"
+nclone -o shared "$NR/r.git" "$NR/c"
+num "$NR/c" spec
+exits 0 "number: one remote, not named origin";     has "on shared" "number: … that one is used"
+R=$(printf '%s\n' "$out" | tail -n 1)
+git -C "$NR/c" remote add other "$NR/r.git"
+num "$NR/c" spec
+exits 2 "number: two remotes, none origin";         has "(other shared)" "number: … names them"
+num "$NR/c" spec --offline
+exits 0 "number: --offline";                        has "offline: spec" "number: … says the number is not reserved"
+last "$(printf '%04d' $((${R#"${R%%[1-9]*}"} + 1)))" "number: … the local number, local tags counted (one after $R)"
+o=$(git -C "$NR/c" tag -l 'spec/*' | wc -l); num "$NR/c" spec --offline
+[ "$(git -C "$NR/c" tag -l 'spec/*' | wc -l)" = "$o" ]; report $? "number: … and creates no tag"
+nclone "$NR/r.git" "$NR/d"; git -C "$NR/d" remote set-url origin "$NR/missing.git"
+num "$NR/d" spec
+exits 1 "number: remote unreachable";               has "remote origin unreachable" "number: … says so"
+has "run with --offline" "number: … with the --offline hint"
+git -c init.defaultBranch=main init -q "$NR/empty"; mkdir -p "$NR/empty/scripts"; cp "$ROOT/scripts/number" "$NR/empty/scripts/"
+num "$NR/empty" spec
+exits 2 "number: no commit yet";                    has "commit first" "number: … says so"
+num "$NR/a"
+exits 2 "number: no kind";                          has "usage:" "number: … prints usage"
+num "$NR/a" plan
+exits 2 "number: an unknown kind"
+# the rule is written once, as scripts/number, wherever a number is given (spec 0017, Req. 6)
+out=$(cd "$ROOT" && grep -rnE '[Hh]ighest (number|here|in )|[Hh]ighest[^.]*\+ ?1' workflows prompts docs/commands.md docs/decisions/README.md adapters 2>/dev/null)
+[ -z "$out" ]; report $? "number: no \"highest + 1\" numbering rule left in workflows/, prompts/, docs/, adapters/"
+out=; for f in workflows/segments.md workflows/refactor.md workflows/incident.md prompts/spec.md prompts/adr.md docs/decisions/README.md docs/git.md docs/roles/analyst.md; do
+  grep -q 'scripts/number' "$ROOT/$f" || out="$out $f"; done
+[ -z "$out" ]; report $? "number: the rule names scripts/number in segments.md, refactor.md, incident.md, spec.md, adr.md, decisions/README.md, git.md, analyst.md"
+out=$(grep -cE '^### `scripts/number`|runs `scripts/number (spec|adr)`' "$ROOT/docs/commands.md")
+[ "$out" -ge 3 ]; report $? "number: docs/commands.md has its section, and /analyze and /adr run it"
+
+# --- process starts (spec 0025): on Windows each started process costs 20–66 ms, and the selftest
+# starts tens of thousands. The helpers and doctor's path handling use the shell's own matching and
+# parameter expansion; these cases keep it so.
+echo "== process starts (spec 0025) =="
+defs=$(grep -E '^(has|hasnt)\(\)' "$ROOT/scripts/selftest")
+[ "$(printf '%s\n' "$defs" | grep -c '}$')" -eq 2 ]; report $? "has and hasnt are one line each"
+! printf '%s\n' "$defs" | grep -qE '\| *grep|grep -'; report $? "has and hasnt start no grep"
+r=$(grep -vE '^[[:space:]]*#' "$ROOT/scripts/doctor" | grep -nE '(^|[^[:alnum:]_])(basename|dirname)([^[:alnum:]_]|$)')
+[ -z "$r" ]; report $? "doctor calls neither basename nor dirname${r:+: $r}"
+# the whole region, from holds() to the reference loop's verdict (VERIFY L-1: grep behind a variable)
+r=$(sed -n '/^holds() /,/command reference covers every command/p' "$ROOT/scripts/doctor")
+n=$(printf '%s\n' "$r" | grep -c 'command reference covers every command')
+r=$(printf '%s\n' "$r" | grep -vE '^[[:space:]]*#' | grep -n grep)
+[ "$n" -eq 1 ] && [ -z "$r" ]; report $? "doctor's parity and reference loops start no grep${r:+: $r}"
+r=$(sed -n '/^holds() /,/}$/p' "$ROOT/scripts/doctor")
+[ -n "$r" ] && ! printf '%s\n' "$r" | grep -qE '\| *grep|grep -'; report $? "doctor's holds() is there and starts no grep"
+r=$( out="a${NL}b"; has "a${NL}b" probe )
+case $r in "FAIL  probe — a pattern with a line break is refused (has/hasnt)"*) rc=0 ;; *) rc=1 ;; esac; report $rc "has refuses a pattern with a line break"
+r=$( out=x; hasnt "a${NL}b" probe )
+case $r in "FAIL  probe — a pattern with a line break is refused (has/hasnt)"*) rc=0 ;; *) rc=1 ;; esac; report $rc "hasnt refuses a pattern with a line break"
+reset; rm -f "$W"/specs/active/[0-9]*.md "$W"/specs/done/[0-9]*.md "$W"/specs/plans/[0-9]*.md
+doctor; hasnt "duplicate spec number" "no specs: no duplicate spec number"
+
+# --- process starts (spec 0026): status reads each spec and plan through small pipelines, and gate
+# runs it on every call. The CR is dropped inside the awk, a field is one sed, a plain JSON string
+# starts nothing; these cases keep it so. Cut from status and run with PATH holding only logging
+# awk and sed shims: a tr, head or basename back in makes the value wrong (plan 0026, L-3).
+echo "== process starts (spec 0026) =="
+P=$TMP/ps26; rm -rf "$P"; mkdir -p "$P/bin"
+for p in awk sed; do
+  printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$p" "$P/log" "$(command -v "$p")" > "$P/bin/$p"; chmod +x "$P/bin/$p"
+done
+S=$ROOT/scripts/status
+{ sed -n '/^CTL=/p' "$S"
+  for f in clean clean_in field approved_value approvals plancheck jstr; do
+    sed -n -e "/^$f() {\$/,/^}/p" -e "/^$f() { .*}\$/p" "$S"
+  done; } > "$P/fns.sh"
+# a fence closes on its CRLF line only when the CR is dropped: else the Status after it is lost;
+# the label twice: the first wins (VERIFY L-3)
+printf -- '```\r\n- Status: Fenced\r\n```\r\n- Status:  Approved \t\r\n- Status: Other\r\n- Approved by / on: selftest, 2026-12-17\r\n## Plan check\r\n### Plan check round 1 — plan 42\r\n' > "$P/f.md"
+printf 'Approvals: human\r\n' > "$P/AGENTS.md"
+r=$(sh -c 'P=$1; PATH=$P/bin; ROOT=$P; . "$P/fns.sh"
+  cnt() { n=0; while IFS= read -r _l; do n=$((n + 1)); done < "$P/log"; : > "$P/log"; printf %s "$n"; }
+  : > "$P/log"
+  v=$(field "$P/f.md" Status); printf "field=[%s]%s " "$v" "$(cnt)"
+  v=$(printf "%s\n" "- Approved by / on:  x, y  " | approved_value); printf "approved_value=[%s]%s " "$v" "$(cnt)"
+  v=$(approvals); printf "approvals=[%s]%s " "$v" "$(cnt)"
+  v=$(plancheck "$P/f.md" | { IFS= read -r l; printf %s "$l"; }); printf "plancheck=[%s]%s " "$v" "$(cnt)"
+  v=$(jstr "plain — é ] ! -"); printf "jstr=[%s]%s" "$v" "$(cnt)"' sh "$P" 2>&1)
+x="field=[Approved]2 approved_value=[x, y]1 approvals=[human]1 plancheck=[1$(printf '\t')42]1 jstr=[\"plain — é ] ! -\"]0"
+if [ "$r" = "$x" ]; then rc=0; r=""; else rc=1; fi
+report $rc "status: field, approved_value, approvals, plancheck read a CRLF file with one process each after clean, jstr a plain string with none${r:+ — got: $r}"
+# jstr: fixed expected strings, then every byte 1–31 and 127, inside and at the end, against a fixed
+# copy of v2.3.1's awk program (plan 0026, round 2 L-3, L-4)
+r=$(sh -c '. "$1/fns.sh"
+  jref() { printf "%s" "$1" | awk '\''
+    BEGIN { for (i = 1; i < 32; i++) ctl = ctl sprintf("%c", i); printf "\"" }
+    { s = $0; o = ""
+      for (i = 1; i <= length(s); i++) { ch = substr(s, i, 1)
+        if (ch == "\\") o = o "\\\\"; else if (ch == "\"") o = o "\\\""; else if (ch == "\t") o = o "\\t"
+        else if ((j = index(ctl, ch)) > 0) o = o sprintf("\\u%04x", j); else o = o ch }
+      printf "%s%s", (NR > 1 ? "\\n" : ""), o }
+    END { printf "\"" }'\''; }
+  t() { [ "$(jstr "$1")" = "$2" ] || printf "bad: %s gives %s\n" "$2" "$(jstr "$1")"; }
+  t "a\"b" "\"a\\\"b\""; t "a\\b" "\"a\\\\b\""; t "$(printf "a\tb")" "\"a\\tb\""
+  t "$(printf "a\nb")" "\"a\\nb\""; t "$(printf "a\rb")" "\"a\\u000db\""
+  t "$(printf "a\001b")" "\"a\\u0001b\""; t "$(printf "a\037b")" "\"a\\u001fb\""
+  nl="
+"; [ "$(jstr "a$nl")" = "$(jref "a$nl")" ] || echo "bad: a trailing line feed"
+  i=1; while [ "$i" -le 127 ]; do
+    [ "$i" -lt 32 ] || [ "$i" -eq 127 ] || { i=$((i + 1)); continue; }
+    c=$(printf "\\$(printf %o "$i")x"); c=${c%x}
+    for s in "a${c}b" "a$c"; do [ "$(jstr "$s")" = "$(jref "$s")" ] || echo "bad: byte $i"; done
+    i=$((i + 1)); done
+  for s in "x]y" "x!y" "x-y" "" "$(printf "\304\201")" "plain — text"; do
+    [ "$(jstr "$s")" = "$(jref "$s")" ] || echo "bad: $s"; done' sh "$P" 2>&1)
+[ -z "$r" ]; report $? "status: jstr prints what v2.3.1's awk printed for quotes, backslashes, every control byte, DEL and non-ASCII text${r:+ — $r}"
+# no extra process by an absolute path, no basename or dirname, no tr -d '\r' feeding a pipe
+r=$(grep -vE '^[[:space:]]*#' "$S" | grep -nE "(^|[^[:alnum:]_])(basename|dirname)([^[:alnum:]_]|\$)|(^|[[:space:]|;(])/(usr/)?bin/|tr -d '\\\\r'([^|]*\|[^|]*awk| *\| *\$)")
+[ -z "$r" ]; report $? "status calls no basename, dirname or command by /bin path, and no tr -d of the CR feeds an awk${r:+: $r}"
+
+# Open questions (spec 0018, AC-6): the rule stands in every place that writes or gates a spec,
+# and PLAN's refusal text is the same where it is stated.
+echo "== open questions: the rule text =="
+for f in specs/TEMPLATE.md specs/TEMPLATE-mini.md prompts/clarify.md prompts/spec.md workflows/segments.md \
+         workflows/change-request.md workflows/refactor.md workflows/incident.md prompts/recovery/ambiguity.md docs/commands.md; do
+  out=$f; grep -qF '[NEEDS CLARIFICATION' "$ROOT/$f"; report $? "open questions: the rule is written in $f"
+done
+# Files that state it in more than one place: every place counts (review round 1, L-2) —
+# segments.md: ANALYZE and PLAN; commands.md: doctor, gate, /analyze, /plan.
+for fn in workflows/segments.md:2 docs/commands.md:4; do
+  f=${fn%:*}; min=${fn##*:}; out=$(grep -cF '[NEEDS CLARIFICATION' "$ROOT/$f")
+  [ "$out" -ge "$min" ]; report $? "open questions: the rule is written in each of $min places in $f"
+done
+for f in workflows/segments.md docs/commands.md; do
+  out=$f; grep -qF 'Spec has open questions — [NEEDS CLARIFICATION] at <lines>; resolve them in ANALYZE first.' "$ROOT/$f"
+  report $? "open questions: PLAN's refusal is written in $f"
+done
+
+# AC-8 (B-60, fix-1 L-1): in the template the template-only checks ran — a guard that is wrong the
+# other way would drop them silently
+if [ -f "$ROOT/.anew-dev/README.md" ]; then
+  rows=$(awk "/<<'SCAN'\$/ { on = 1; next } on && /^SCAN\$/ { exit } on && NF { n++ } END { print n + 0 }" "$ROOT/scripts/selftest")
+  [ "$tmpl_ver" -eq 1 ] && [ "$rows" -gt 0 ] && [ "$tmpl_scan" -eq "$rows" ]; report $? "template: the template-only checks ran (version $tmpl_ver, rule-text $tmpl_scan of $rows)"
+fi
+
+echo "== selftest: $passed passed, $failed failed =="
+[ "$failed" -eq 0 ] || exit 1
+exit 0

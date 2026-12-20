@@ -1,0 +1,773 @@
+#!/bin/sh
+# ANEW doctor — workspace health check. Structure, configuration state, adapter presence.
+# Exit 0 = healthy (warnings allowed), exit 1 = broken structure.
+# --strict: spec/plan gate violations (see workflows/segments.md) become FAIL — used by CI.
+# --print-base: only the comparison base, one line (spec 0024; scripts/ci reads it).
+case $0 in */*) _d=${0%/*} ;; *) _d=. ;; esac
+ROOT=$(CDPATH= cd -- "$_d/.." && pwd)
+fails=0
+warns=0
+strict=0
+[ "${1:-}" = "--strict" ] && strict=1
+
+# printf, not echo: a message can carry a project's command text, backslashes included.
+fail() { printf 'FAIL  %s\n' "$1"; fails=$((fails + 1)); }
+warn() { printf 'WARN  %s\n' "$1"; warns=$((warns + 1)); }
+ok()   { printf 'ok    %s\n' "$1"; }
+gate() { if [ "$strict" -eq 1 ]; then fail "$1"; else warn "$1"; fi; }
+
+# The comparison branch (spec 0021) — see compare_base's call below. A function so that
+# --print-base (spec 0024) can run it alone; every variable it sets is global.
+compare_base() {
+  in_git=0; has_remote=0; target=""; target_named=""; base=""; base_named=0; cmp_why=""
+  iscommit() { git -C "$ROOT" rev-parse --verify --quiet "$1^{commit}" >/dev/null 2>&1; }
+  cmp_gate() { if [ "$has_remote" -eq 1 ] || [ "${2:-0}" -eq 1 ]; then gate "$1"; else warn "$1"; fi; }
+  if gerr=$(git -C "$ROOT" rev-parse --is-inside-work-tree 2>&1 >/dev/null); then
+    in_git=1
+  else
+    case "$gerr" in
+      *safe.directory*|*"dubious ownership"*)
+        gate "git refuses this work tree (dubious ownership): the number and immutability checks cannot run — git config --global --add safe.directory '$ROOT'" ;;
+    esac
+  fi
+  if [ "$in_git" -eq 1 ]; then
+    remotes=$(git -C "$ROOT" remote 2>/dev/null)
+    [ -n "$remotes" ] && has_remote=1
+    [ -n "$(git -C "$ROOT" for-each-ref --count=1 --format=x refs/remotes/ 2>/dev/null)" ] && has_remote=1
+    rname=origin; several=0
+    if [ -n "$remotes" ] && ! printf '%s\n' "$remotes" | grep -qx origin; then
+      if [ "$(printf '%s\n' "$remotes" | wc -l | tr -d ' ')" -eq 1 ]; then rname=$remotes; else several=1; fi
+    fi
+    host=""
+    for v in "${GITHUB_BASE_REF:-}" "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-}" "${BITBUCKET_PR_DESTINATION_BRANCH:-}" "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"; do
+      [ -n "$v" ] && { host=${v#refs/heads/}; break; }
+    done
+    if [ -n "${ANEW_TARGET_REF:-}" ]; then target_named=$ANEW_TARGET_REF
+    elif [ -n "$host" ]; then target_named="$rname/$host"; fi
+    if [ -n "$target_named" ]; then
+      iscommit "$target_named" && target=$target_named
+    else
+      d=$(git -C "$ROOT" symbolic-ref -q --short "refs/remotes/$rname/HEAD" 2>/dev/null)
+      for c in $d "$rname/main" "$rname/master"; do iscommit "$c" && { target=$c; break; }; done
+      if [ -z "$target" ]; then
+        if [ "$several" -eq 1 ]; then cmp_why="several remotes, none named origin"
+        elif [ "$has_remote" -eq 1 ]; then cmp_why="no $rname/HEAD, $rname/main or $rname/master"
+        else cmp_why="no shared remote"; fi
+      fi
+    fi
+    if [ -n "${ANEW_BASE_REF:-}" ]; then
+      base=$ANEW_BASE_REF; base_named=1
+    elif [ -n "$target" ]; then
+      mb=$(git -C "$ROOT" merge-base HEAD "$target" 2>/dev/null)
+      if [ -z "$mb" ]; then
+        cmp_gate "immutability check skipped — no merge-base of HEAD and $target (a shallow clone or unrelated history): fetch full history, or set ANEW_BASE_REF"
+        base=-
+      elif [ "$mb" = "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" ]; then
+        if iscommit HEAD^; then base=$(git -C "$ROOT" rev-parse HEAD^)
+        elif [ "$(git -C "$ROOT" rev-parse --is-shallow-repository 2>/dev/null)" != false ]; then
+          cmp_gate "immutability check skipped — shallow clone: cannot compare the default branch with its previous commit; fetch full history, or set ANEW_BASE_REF"
+          base=-
+        else base=HEAD; fi
+      else base=$mb; fi
+    else
+      base=HEAD
+    fi
+    if [ -n "$cmp_why" ] && [ -n "${ANEW_BASE_REF:-}" ] && [ "$has_remote" -eq 1 ]; then
+      cmp_gate "number check skipped — no comparison branch: $cmp_why — set ANEW_TARGET_REF, or run ./scripts/ci --base <ref>"
+    elif [ -n "$cmp_why" ] && [ -z "${ANEW_BASE_REF:-}" ]; then cmp_gate "no comparison branch: $cmp_why — set ANEW_BASE_REF and ANEW_TARGET_REF, or run ./scripts/ci --base <ref>; compared with HEAD only (uncommitted changes)"; fi
+  fi
+}
+
+# --print-base (spec 0024): the comparison base alone, for scripts/ci's selftest rule — the same
+# compare_base as the checks below, so ci and doctor never disagree. One line, exit 0:
+#   base <sha>      a merge-base with the target, HEAD^ on the target itself, or ANEW_BASE_REF
+#   none <reason>   anything else (the selftest then runs: fail-safe)
+if [ "${1:-}" = "--print-base" ]; then
+  gate() { :; }; warn() { :; }
+  compare_base
+  if [ "$in_git" -ne 1 ]; then echo "none not a git work tree"
+  elif [ "$base_named" -eq 1 ]; then
+    if iscommit "$base"; then echo "base $(git -C "$ROOT" rev-parse "$base^{commit}")"
+    else echo "none base ref '$base' cannot be resolved"; fi
+  elif [ "$base" = - ]; then
+    if [ -n "$target" ] && [ -z "$(git -C "$ROOT" merge-base HEAD "$target" 2>/dev/null)" ]; then echo "none no merge-base with $target"
+    else echo "none shallow clone"; fi
+  elif [ "$base" = HEAD ]; then
+    if [ -n "$cmp_why" ]; then echo "none no comparison branch: $cmp_why"
+    elif [ -n "$target_named" ] && [ -z "$target" ]; then echo "none target '$target_named' cannot be resolved"
+    else echo "none no previous commit"; fi
+  else echo "base $base"; fi
+  exit 0
+fi
+echo "== ANEW doctor =="
+
+# --- structure: required files ---
+for f in \
+  AGENTS.md README.md \
+  docs/architecture.md docs/domain.md docs/conventions.md docs/testing.md docs/security.md docs/git.md \
+  docs/decisions/README.md docs/decisions/TEMPLATE.md \
+  docs/roles/README.md docs/roles/analyst.md docs/roles/developer.md docs/roles/reviewer.md docs/roles/qa.md \
+  specs/TEMPLATE.md specs/TEMPLATE-mini.md specs/plans/TEMPLATE.md \
+  specs/active/README.md specs/plans/README.md specs/done/README.md \
+  workflows/README.md workflows/bootstrap.md workflows/feature-development.md workflows/bug-fix.md \
+  workflows/refactor.md workflows/incident.md workflows/segments.md workflows/change-request.md \
+  prompts/README.md prompts/bootstrap.md prompts/clarify.md prompts/spec.md prompts/plan.md \
+  prompts/build.md prompts/review.md prompts/verify.md prompts/adr.md prompts/recovery/README.md \
+  docs/commands.md \
+  scripts/check scripts/ci
+do
+  if [ -f "$ROOT/$f" ]; then :; else fail "missing: $f"; fi
+done
+[ "$fails" -eq 0 ] && ok "core structure complete"
+
+# --- recovery ramps ---
+ramps=$(ls "$ROOT/prompts/recovery" 2>/dev/null | grep -c '^[a-z].*\.md$')
+if [ "$ramps" -ge 13 ]; then ok "recovery catalog present ($ramps ramps)"; else warn "recovery catalog incomplete (found $ramps ramps, expected 13)"; fi
+
+# --- configuration state ---
+if grep -q "STATUS: NOT CONFIGURED" "$ROOT/AGENTS.md" 2>/dev/null; then
+  warn "AGENTS.md not configured yet — run the bootstrap workflow (/bootstrap or prompts/bootstrap.md)"
+else
+  ok "AGENTS.md configured"
+fi
+
+if grep -qi "^\*\*Mode: unset\*\*\|Mode: unset" "$ROOT/AGENTS.md" 2>/dev/null; then
+  warn "operating mode not set (lite/strict) — bootstrap sets it in AGENTS.md"
+else
+  ok "operating mode set"
+fi
+
+# approvals: the Approvals rule (spec 0019) — a copy of scripts/gate's and scripts/status's: selftest keeps
+# the copies the same text.
+approvals() {
+  [ -f "$ROOT/AGENTS.md" ] || { echo auto; return 0; }
+  < "$ROOT/AGENTS.md" awk '
+    { gsub(/\r/, ""); line = $0; out = ""
+      while (line != "") {
+        if (incom) { i = index(line, "-->"); if (!i) { line = ""; break }
+                     line = substr(line, i + 3); incom = 0; continue }
+        i = index(line, "<!--"); if (!i) { out = out line; break }
+        out = out substr(line, 1, i - 1); line = substr(line, i + 4); incom = 1 }
+      t = tolower(out); sub(/^[ \t>#]*/, "", t); sub(/^([-*+]|[0-9]+[.)])[ \t]+/, "", t)
+      gsub(/[*_]/, "", t); sub(/^[ \t]+/, "", t)
+      if (index(t, "approvals:") == 1) {
+        v = substr(t, 11)
+        n = split("—|–| - |(|;|,", cut, "|")
+        for (k = 1; k <= n; k++) if ((p = index(v, cut[k])) > 0) v = substr(v, 1, p - 1)
+        gsub(/^[ \t]+|[ \t]+$/, "", v)
+        print ((v == "auto" || v == "human") ? v : "bad:" v); found = 1; exit } }
+    END { if (!found) print "auto" }' || echo auto
+}
+case "$(approvals)" in
+  auto) if grep -qiE '^[[:space:]>#]*(([-*+]|[0-9]+[.)])[[:space:]]+)?[*_]*approvals[*_]*:' "$ROOT/AGENTS.md" 2>/dev/null; then ok "approvals: auto (plan approval and triage follow the reviewer's recommendation; spec and ship stay human)"
+        else ok "approvals: auto (no Approvals line — the default)"; fi ;;
+  human) ok "approvals: human (four human gates: spec, plan, triage, ship)" ;;
+  bad:*) a=$(approvals); warn "AGENTS.md Approvals: '${a#bad:}' is neither auto nor human — read as human" ;;
+esac
+
+if grep -q "Language: unset" "$ROOT/AGENTS.md" 2>/dev/null; then
+  warn "chat/document language not set — bootstrap step 0 sets the Language line in AGENTS.md"
+elif grep -q "Language:" "$ROOT/AGENTS.md" 2>/dev/null; then
+  ok "language set"
+else
+  warn "AGENTS.md has no Language line — add 'Language: chat=<xx> · docs=<xx>' (see docs/conventions.md)"
+fi
+
+if grep -q "Invariant rules" "$ROOT/AGENTS.md" 2>/dev/null; then
+  ok "AGENTS.md invariant rules block present"
+else
+  fail "AGENTS.md invariant rules block MISSING — it must survive bootstrap"
+fi
+
+lines=$(wc -l < "$ROOT/AGENTS.md" 2>/dev/null || echo 0)
+if [ "$lines" -gt 60 ]; then
+  warn "AGENTS.md is $lines lines — it should be a signpost (<= ~40 lines), not a handbook"
+fi
+
+# Same rule as check: blank or whitespace-only lines and (indented) comments are not steps.
+ws=" $(printf '\t\r\v\f')"   # ASCII whitespace only, as in check
+tab=$(printf '\t')
+# A requires line (first word `requires`, then a space or tab, as in check) is not a step.
+if [ -f "$ROOT/scripts/check.conf" ] && ! grep -q -v -e "^[$ws]*\$" -e "^[$ws]*#" -e "^[$ws]*requires[ $tab]" "$ROOT/scripts/check.conf"; then
+  warn "scripts/check.conf has no steps — check and residue prove nothing until the first steps exist"
+elif [ -f "$ROOT/scripts/check.conf" ]; then
+  ok "verification contract configured (scripts/check.conf)"
+else
+  warn "scripts/check.conf missing — bootstrap generates it; until then './scripts/check' has nothing to run"
+fi
+
+# --- step prerequisites (requires <step>: <command>): can this machine run each profile? ---
+# Parsed as check parses them. Every prerequisite runs once per distinct command, both profiles.
+# Unmet = WARN in every mode: it describes this machine, not a gate (environment gap, R-13).
+# Nothing is printed when check.conf has no requires line.
+if [ -f "$ROOT/scripts/check.conf" ] && grep -q "^[$ws]*requires[ $tab]" "$ROOT/scripts/check.conf"; then
+  trim() { t=${1#"${1%%[!$ws]*}"}; printf '%s' "${t%"${t##*[!$ws]}"}"; }
+  # In: "S<TAB>fast?<TAB>step", "R<TAB>step<TAB>command", "E<TAB>message".
+  # Out: "E<TAB>message", "U<TAB>step" (names no step), "F<TAB>step" (in the fast profile),
+  # "P<TAB>i<TAB>steps<TAB>command" (distinct command i, for display) and "Q<TAB>i<TAB>step"
+  # (one exact pair per step on command i — the verdict reads these, never the display list).
+  reqs=$(
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in *[!$ws]*) ;; *) continue ;; esac
+      rest=${line#"${line%%[!$ws]*}"}
+      case "$rest" in
+        \#*) continue ;;
+        requires[" $tab"]*)
+          case "$rest" in
+            *:*) ;;
+            *) printf "E\trequires line has no ':': %s\n" "$(trim "$rest")"; continue ;;
+          esac
+          name=$(trim "${rest%%:*}"); name=$(trim "${name#requires}")
+          cmd=$(trim "${rest#*:}")
+          # Empty, or only a comment (a placeholder): sh -c would exit 0 and pass it silently.
+          case "$cmd" in ''|\#*) printf 'E\trequires has no command: %s\n' "${name:-(empty)}"; continue ;; esac
+          printf 'R\t%s\t%s\n' "$name" "$cmd"
+          continue ;;
+      esac
+      name=${line%%:*}
+      case "$name" in *"[fast]"*) f=1 ;; *) f=0 ;; esac
+      printf 'S\t%s\t%s\n' "$f" "$(trim "$(printf '%s' "$name" | sed 's/[[:space:]]*\[fast\]//')")"
+    done < "$ROOT/scripts/check.conf" | awk '
+      $1 == "E" { print; next }
+      $1 == "S" { s = substr($0, 3); n = substr(s, 3); all[++a] = n; known[n] = 1; if (substr(s, 1, 1) == "1") { fast[n] = 1; tagged = 1 }; next }
+      $1 == "R" { r = substr($0, 3); i = index(r, "\t"); st[++k] = substr(r, 1, i - 1); cm[k] = substr(r, i + 1) }
+      END {
+        for (j = 1; j <= a; j++) if (!tagged || (all[j] in fast)) printf "F\t%s\n", all[j]
+        for (j = 1; j <= k; j++) {
+          if (!(st[j] in known)) { printf "U\t%s\n", st[j]; continue }
+          c = cm[j]
+          if ((c SUBSEP st[j]) in pair) continue
+          pair[c SUBSEP st[j]] = 1
+          if (!(c in idx)) { idx[c] = ++m; cmd[m] = c; on[m] = st[j] } else on[idx[c]] = on[idx[c]] ", " st[j]
+          printf "Q\t%d\t%s\n", idx[c], st[j]
+        }
+        for (j = 1; j <= m; j++) printf "P\t%d\t%s\t%s\n", j, on[j], cmd[j]
+      }'
+  )
+  unmet=
+  conf_errs=0
+  while IFS= read -r entry; do
+    kind=${entry%%"$tab"*}; entry=${entry#*"$tab"}
+    case "$kind" in
+      E) warn "check.conf: $entry — check fails on it"; conf_errs=$((conf_errs + 1)) ;;
+      U) warn "check.conf: requires names no step: ${entry:-(empty)} — check fails on it"; conf_errs=$((conf_errs + 1)) ;;
+      P)
+        i=${entry%%"$tab"*}; entry=${entry#*"$tab"}
+        on=${entry%%"$tab"*}; cmd=${entry#*"$tab"}
+        if pout=$(cd "$ROOT" && sh -c "$cmd" </dev/null 2>&1); then
+          ok "prerequisite met: $cmd (steps: $on)"
+        else
+          warn "prerequisite not met: $cmd (steps: $on)"
+          [ -n "$pout" ] && printf '%s\n' "$pout" | sed 's/^/      | /'
+          unmet="${unmet}X$tab$i
+"
+        fi ;;
+    esac
+  done <<EOF
+$reqs
+EOF
+  # Per profile, the steps whose prerequisite is unmet, from the exact Q pairs: full = all of
+  # them, fast = those in the fast profile. Data goes in on stdin (awk -v would rewrite backslashes).
+  verdict=$(printf '%s%s\n' "$unmet" "$reqs" | awk -F'\t' '
+    $1 == "X" { bad[$2] = 1; next }
+    $1 == "F" { fast[substr($0, 3)] = 1; next }
+    $1 == "Q" { r = substr($0, 3); i = index(r, "\t"); q[++k] = substr(r, 1, i - 1); qs[k] = substr(r, i + 1) }
+    END {
+      for (j = 1; j <= k; j++) {
+        if (!(q[j] in bad) || (qs[j] in seen)) continue
+        seen[qs[j]] = 1
+        fl = fl (fl == "" ? "" : ", ") qs[j]
+        if (qs[j] in fast) ff = ff (ff == "" ? "" : ", ") qs[j]
+      }
+      printf "fast\t%s\nfull\t%s\n", ff, fl
+    }')
+  while IFS= read -r line; do
+    p=${line%%"$tab"*}; list=${line#*"$tab"}
+    # A malformed requires line fails check in every profile, whatever this machine has.
+    if [ "$conf_errs" -gt 0 ]; then warn "profile $p: check fails on the check.conf errors above"
+    elif [ -z "$list" ]; then ok "profile $p: runnable on this machine"
+    else warn "profile $p: not runnable on this machine (steps: $list) — environment gap, R-13 (prompts/recovery/environment-gap.md)"; fi
+  done <<EOF
+$verdict
+EOF
+fi
+
+# --- template version: the base an upgrade diffs against (CHANGELOG, "How to upgrade") ---
+if [ -f "$ROOT/.anew-version" ]; then
+  ok "ANEW base version: $(head -n 1 "$ROOT/.anew-version" | tr -d '\r')"
+else
+  warn ".anew-version missing — write the ANEW version this workspace is based on (e.g. v1.13) so upgrades know their base"
+fi
+
+# --- adapter presence ---
+if [ -f "$ROOT/CLAUDE.md" ] || [ -f "$ROOT/.github/copilot-instructions.md" ] || [ -d "$ROOT/.cursor/rules" ] || [ -f "$ROOT/.agents/skills/analyze/SKILL.md" ]; then
+  ok "an AI tool adapter is installed"
+else
+  warn "no adapter installed — run ./scripts/init <claude-code|github-copilot|cursor|codex|generic>"
+fi
+
+# --- spec/plan consistency (state machine: Draft -> Approved -> In progress -> Shipped) ---
+# Mini-specs (specs/TEMPLATE-mini.md) share the NNNN-<name>.md naming and the Status line, so the
+# checks below cover them unchanged. Mini-specs additionally need a Source work item.
+# gate() = WARN locally, FAIL under --strict (CI).
+plans_checked=0
+for p in "$ROOT/specs/plans/"[0-9]*-plan.md; do
+  [ -f "$p" ] || continue
+  plans_checked=$((plans_checked + 1))
+  n=${p##*/}; n=${n%-plan.md}
+  spec=""
+  for s in "$ROOT/specs/active/$n-"*.md "$ROOT/specs/done/$n-"*.md; do
+    [ -f "$s" ] && { spec="$s"; break; }
+  done
+  if [ -z "$spec" ]; then
+    gate "plan exists for unapproved spec $n (no spec file found in specs/active/ or specs/done/)"
+    continue
+  fi
+  status=$(grep -m1 '^- Status:' "$spec" | sed 's/^- Status:[[:space:]]*//; s/[[:space:]]*$//')
+  case "$spec" in "$ROOT/specs/done/"*) status="Shipped" ;; esac
+  case "$status" in
+    Approved|"In progress"|Shipped) ;;
+    *) gate "plan exists for unapproved spec $n (spec status: ${status:-unknown})" ;;
+  esac
+  # approval line, HTML comments stripped — one closed on the line, and one that opens there and
+  # closes on a later line (the template's own line, spec 0008); empty, "-" or "—" means not recorded
+  approval=$(grep -m1 '^- Approved by / on:' "$p" | sed 's/<!--.*-->//g; s/<!--.*$//; s/^- Approved by \/ on:[[:space:]]*//; s/[[:space:]]*$//')
+  case "$approval" in
+    ""|"-"|"—") approved=0 ;;
+    *) approved=1 ;;
+  esac
+  if [ "$status" = "In progress" ] && [ "$approved" -eq 0 ]; then
+    gate "build started without recorded plan approval (spec $n is In progress, plan has no 'Approved by / on')"
+  fi
+done
+[ "$plans_checked" -gt 0 ] && ok "spec/plan consistency checked ($plans_checked plan(s))"
+
+# --- criterion ↔ test map (specs/plans/TEMPLATE.md): every mode, WARN, active plans only ---
+# Each backticked name in the "Proven by" column must be held by a file outside specs/ and
+# .anew-dev/ — as its path, its basename, or in its text. Untracked files count (a test exists
+# before its commit), git-ignored files don't. a::b is checked per part; a part is cut at its
+# first * [ ( (a wildcard or a parameter); a part under 3 characters is skipped. WARN only: the
+# map is prose. Shipped plans are not scanned — later work may rename a test.
+map_names() {
+  awk '
+    /^## / { inmap = ($0 ~ /^## Criterion/); row = 0; next }
+    !inmap || !/^\|/ { next }
+    /^\|[-:| ]+$/ { next }
+    { if (++row == 1) next                      # the header row
+      line = $0; gsub(/\\\|/, "@ANEW-PIPE@", line)   # an escaped | stays in its cell
+      if (split(line, c, "|") < 4) next
+      cell = c[3]
+      while (match(cell, /`[^`]+`/)) {
+        name = substr(cell, RSTART + 1, RLENGTH - 2); gsub(/@ANEW-PIPE@/, "|", name); print name
+        cell = substr(cell, RSTART + RLENGTH)
+      } }
+  ' "$1" | tr -d '\r'
+}
+map_parts() {
+  printf '%s\n' "$1" | awk '{ n = split($0, a, "::")
+    for (i = 1; i <= n; i++) { s = a[i]; sub(/[*[(].*/, "", s); gsub(/^[ \t]+|[ \t]+$/, "", s)
+      if (length(s) >= 3) print s } }'
+}
+if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then map_git=1; else map_git=0; fi
+# Files outside specs/ and .anew-dev/, relative to ROOT, listed once: git's view (tracked and
+# untracked, not ignored), else a find pass that prunes .git and node_modules.
+# The walk starts inside ROOT, so a [ * ? in ROOT's own path is never read as a pattern.
+map_prune() { ( cd "$ROOT" && find . \( -path ./.git -o -path ./specs -o -path ./.anew-dev -o -name node_modules \) -prune "$@" ); }
+map_list() {
+  if [ "$map_git" -eq 1 ]; then
+    git -C "$ROOT" -c core.quotePath=false ls-files --cached --others --exclude-standard -- . ':!specs' ':!.anew-dev' 2>/dev/null
+  else
+    map_prune -o -type f -print 2>/dev/null | sed 's|^\./||'
+  fi
+}
+map_files=""
+# held = a listed file has that path or basename, or a file's text holds it. ENVIRON, not awk -v,
+# so a backslash in the name stays as written.
+map_held() {
+  printf '%s\n' "$map_files" | MAP_NAME=$1 awk '
+    BEGIN { n = ENVIRON["MAP_NAME"] }
+    $0 == n || substr($0, length($0) - length(n)) == "/" n { f = 1; exit }
+    END { exit !f }' && return 0
+  if [ "$map_git" -eq 1 ]; then
+    git -C "$ROOT" grep -qF --untracked -e "$1" -- . ':!specs' ':!.anew-dev' 2>/dev/null
+  else
+    [ -n "$(map_prune -o -type f -exec grep -lF -e "$1" {} + 2>/dev/null | head -n 1)" ]
+  fi
+}
+map_checked=0
+for p in "$ROOT/specs/plans/"[0-9]*-plan.md; do
+  [ -f "$p" ] || continue
+  n=${p##*/}; n=${n%-plan.md}
+  active=0
+  for s in "$ROOT/specs/active/$n-"*.md; do [ -f "$s" ] && active=1; done
+  [ "$active" -eq 1 ] || continue
+  names=$(map_names "$p")
+  [ -n "$names" ] || continue
+  [ -n "$map_files" ] || map_files=$(map_list)
+  while IFS= read -r name; do
+    map_checked=$((map_checked + 1))
+    held=1
+    parts=$(map_parts "$name")
+    while IFS= read -r part; do
+      [ -n "$part" ] || continue
+      map_held "$part" || held=0
+    done <<MAPPARTS
+$parts
+MAPPARTS
+    [ "$held" -eq 1 ] || warn "plan $n: criterion map names \`$name\` — no file holds it (specs/plans/TEMPLATE.md, Criterion ↔ test map)"
+  done <<MAPNAMES
+$names
+MAPNAMES
+done
+[ "$map_checked" -gt 0 ] && ok "criterion maps checked ($map_checked name(s))"
+
+minis=0
+for s in "$ROOT/specs/active/"[0-9]*.md; do
+  [ -f "$s" ] || continue
+  grep -q '^## Preserved behavior' "$s" || continue
+  minis=$((minis + 1))
+  n=${s##*/}; n=${n%%-*}
+  source=$(grep -m1 '^- Source:' "$s" | sed 's/<!--.*-->//g; s/^- Source:[[:space:]]*//; s/[[:space:]]*$//')
+  [ -n "$source" ] || warn "mini-spec $n has no Source work item (specs/TEMPLATE-mini.md requires one)"
+done
+[ "$minis" -gt 0 ] && ok "mini-specs checked ($minis)"
+
+# --- self-critique status (prompts/spec.md): `- Self-critique: done | pending (<condition>)`.
+# pending on a Draft → WARN with its condition; on an Approved / In progress spec → gate (the
+# critique was skipped past approval). done, or no field (older specs) → nothing. ---
+for s in "$ROOT/specs/active/"[0-9]*.md; do
+  [ -f "$s" ] || continue
+  sc=$(grep -m1 '^- Self-critique:' "$s" | sed 's/<!--.*-->//g; s/^- Self-critique:[[:space:]]*//; s/[[:space:]]*$//')
+  case "$sc" in [Pp][Ee][Nn][Dd][Ii][Nn][Gg]*) ;; *) continue ;; esac
+  st=$(grep -m1 '^- Status:' "$s" | sed 's/<!--.*-->//g; s/^- Status:[[:space:]]*//; s/[[:space:]]*$//')
+  case "$st" in
+    Approved|"In progress") gate "self-critique still $sc on a spec past approval: specs/active/${s##*/} (status: $st)" ;;
+    *) warn "self-critique $sc: specs/active/${s##*/}" ;;
+  esac
+done
+
+# --- open questions (spec 0018): `[NEEDS CLARIFICATION: <question>]` in a spec's text. A Draft
+# may hold them (WARN, with the count); a spec past approval may not (gate, with the lines).
+# nc_lines prints the line of each counted marker. Not counted: HTML comments (also spanning
+# lines), fenced blocks, inline code. The opening token alone counts, so an empty or a split
+# marker still counts (fail-closed). The same scanner is copied in scripts/gate (approve-spec);
+# selftest runs one fixture through both, so the copies cannot drift apart silently. ---
+nc_lines() {
+  tr -d '\r' < "$1" | awk '
+    # the end of the backtick run that closes a span opened by run r in s (a run of exactly that
+    # length), counted in s; 0 = none on this line: the opening run is plain text (CommonMark)
+    function close_at(s, r,   k, t, pos) {
+      pos = 0
+      while ((k = index(s, r)) > 0) {
+        t = substr(s, k); match(t, /^`+/)
+        if (RLENGTH == length(r)) return pos + k + RLENGTH
+        pos += k + RLENGTH - 1; s = substr(s, k + RLENGTH)
+      }
+      return 0 }
+    { line = $0
+      if (!incom) {
+        if (fence != "") {   # inside a fence: only the same character, at least as long, alone, closes it
+          if (match(line, /^[ \t]*(`+|~+)[ \t]*$/)) {
+            f = substr(line, RSTART, RLENGTH); gsub(/[ \t]/, "", f)
+            if (substr(f, 1, 1) == substr(fence, 1, 1) && length(f) >= length(fence)) fence = "" }
+          next }
+        if (match(line, /^[ \t]*(```+|~~~+)/)) {   # a backtick fence has no backtick after it
+          f = substr(line, RSTART, RLENGTH); gsub(/[ \t]/, "", f)
+          if (substr(f, 1, 1) == "~" || !index(substr(line, RSTART + RLENGTH), "`")) { fence = f; next } } }
+      # left to right, the first token wins: a code span hides a <!-- in it, a comment hides a
+      # backtick in it (review rounds 1 and 2)
+      out = ""
+      while (line != "") {
+        if (incom) { i = index(line, "-->"); if (!i) { line = ""; break }
+                     line = substr(line, i + 3); incom = 0; continue }
+        c = index(line, "<!--"); b = index(line, "`")
+        if (!c && !b) { out = out line; break }
+        if (c && (!b || c < b)) { out = out substr(line, 1, c - 1); line = substr(line, c + 4); incom = 1; continue }
+        out = out substr(line, 1, b - 1); line = substr(line, b)
+        match(line, /^`+/); r = substr(line, 1, RLENGTH); line = substr(line, RLENGTH + 1)
+        j = close_at(line, r)
+        if (j) line = substr(line, j); else out = out r
+      }
+      if (index(out, "[NEEDS CLARIFICATION:")) print NR }'
+}
+nc_specs=0; nc_found=0
+for s in "$ROOT/specs/active/"[0-9]*.md; do
+  [ -f "$s" ] || continue
+  nc_specs=$((nc_specs + 1))
+  ls=$(nc_lines "$s" | tr '\n' ',' | sed 's/,$//')
+  [ -n "$ls" ] || continue
+  nc_found=1
+  f="specs/active/${s##*/}"
+  st=$(grep -m1 '^- Status:' "$s" | tr -d '\r' | sed 's/<!--.*-->//g; s/^- Status:[[:space:]]*//; s/[[:space:]]*$//')
+  case "$st" in
+    Approved|"In progress")
+      gate "open questions in a spec past approval: $f line(s) $ls — [NEEDS CLARIFICATION] (status: $st); resolve them in ANALYZE" ;;
+    *) cnt=$(printf '%s\n' "$ls" | tr ',' '\n' | grep -c .)
+       warn "open questions in $f: $cnt [NEEDS CLARIFICATION] marker(s) — resolve them before approval" ;;
+  esac
+done
+[ "$nc_specs" -gt 0 ] && [ "$nc_found" -eq 0 ] && ok "open questions: no [NEEDS CLARIFICATION] in specs/active/ ($nc_specs spec(s))"
+dupsrc=$(for s in "$ROOT/specs/active/"[0-9]*.md; do
+  [ -f "$s" ] && grep -m1 '^- Source:' "$s" | sed 's/<!--.*-->//g; s/^- Source:[[:space:]]*//; s/[[:space:]]*$//'
+done | grep -v '^$' | sort | uniq -d)
+oldifs=$IFS; IFS='
+'
+for k in $dupsrc; do gate "two open specs share Source '$k' (twin change request)"; done
+IFS=$oldifs
+
+# --- spec numbering: one NNNN per piece of work; a duplicate is a twin spec ---
+dups=$(for f in "$ROOT/specs/active/"[0-9]*.md "$ROOT/specs/done/"[0-9]*.md; do
+  [ -f "$f" ] && { n=${f##*/}; printf '%s\n' "${n%%[-.]*}"; }
+done | sort | uniq -d)
+for n in $dups; do gate "duplicate spec number $n (twin spec) across specs/active/ and specs/done/"; done
+dups=$(for f in "$ROOT/docs/decisions/"[0-9][0-9][0-9][0-9]-*.md; do
+  [ -f "$f" ] && { n=${f##*/}; printf '%s\n' "${n%"${n#????}"}"; }
+done | sort | uniq -d)
+for n in $dups; do gate "duplicate ADR number $n in docs/decisions/ — one number, two decisions"; done
+
+# --- the comparison branch (spec 0021): one place decides what the number and immutability checks
+# compare with, on any host or none. Target: $ANEW_TARGET_REF as given; else <remote>/<the host's
+# target branch> (GitHub, GitLab, Bitbucket, Azure DevOps); else the shared remote's default branch
+# (<r>/HEAD, <r>/main, <r>/master). A named target that is not a commit never falls through. Base:
+# $ANEW_BASE_REF as given; else the merge-base with the target — HEAD^ on the target itself (the
+# default branch); else HEAD. A check that cannot compare while the repository has a remote, or a
+# ref the user named, is a gate (FAIL under --strict): it is never reported as passed. ---
+compare_base
+
+# --- numbers against the target (spec 0017, A-2): a spec or ADR number this tree uses under another
+# name than the target does is one number for two pieces of work, made on two branches. The target
+# is the comparison branch's tip (above, spec 0021) — its tip, not the merge-base (the immutability
+# check's base): the number may have been taken there after this branch started. None → the block
+# above said so. A file of the target that this tree also has is
+# the duplicate check's, above.
+ntarget=${target_named:-$target}
+if [ -n "$ntarget" ] && [ "$in_git" -eq 1 ]; then
+  if git -C "$ROOT" rev-parse --verify --quiet "$ntarget^{commit}" >/dev/null 2>&1; then
+    # "<kind> <NNNN> <path>" for every numbered spec and ADR, from paths on stdin (no fork per file)
+    numbered() { while IFS= read -r p; do
+      b=${p##*/}
+      case "$b" in [0-9][0-9][0-9][0-9]-*.md) ;; *) continue ;; esac
+      case "$p" in specs/plans/*|docs/decisions/*/*) continue ;; docs/decisions/*) k=ADR ;; *) k=spec ;; esac
+      printf '%s %s %s\n' "$k" "${b%%-*}" "$p"
+    done; }
+    theirs=$(git -C "$ROOT" -c core.quotePath=false ls-tree --name-only "$ntarget" -- specs/active/ specs/done/ docs/decisions/ 2>/dev/null | numbered)
+    ours=$( (cd "$ROOT" && for f in specs/active/[0-9]*.md specs/done/[0-9]*.md docs/decisions/[0-9]*.md; do
+      [ -f "$f" ] && printf '%s\n' "$f"; done) | numbered)
+    # one pass: the target's files by kind and number, then each of ours against them
+    clashes=$(printf '%s\n@@ours\n%s\n' "$theirs" "$ours" | awk -v target="$ntarget" '
+      function path(l) { sub(/^[^ ]* [^ ]* /, "", l); return l }
+      function base(p) { sub(/.*\//, "", p); return p }
+      $0 == "@@ours" { o = 1; next }
+      NF < 3 { next }
+      !o { key = $1 " " $2; t[key] = t[key] "\n" path($0); next }
+      { here[path($0)] = 1; n++; k[n] = $1 " " $2; p[n] = path($0) }
+      END { for (i = 1; i <= n; i++) {
+        m = split(substr(t[k[i]], 2), tp, "\n")
+        for (j = 1; j <= m; j++)
+          if (base(tp[j]) != base(p[i]) && !(tp[j] in here)) {
+            split(k[i], kn, " "); printf "%s number %s: %s here, %s on %s\n", kn[1], kn[2], p[i], tp[j], target }
+      } }')
+    oldifs=$IFS; IFS='
+'
+    for c in $clashes; do gate "$c — two pieces of work, one number: take a new one with ./scripts/number (if the target only renamed that spec, rebase onto the target)"; done
+    IFS=$oldifs
+  else
+    xn=0; [ -n "${ANEW_TARGET_REF:-}" ] && xn=1
+    cmp_gate "number check skipped — target ref '$ntarget' cannot be resolved: fetch it with full history (CI: fetch-depth: 0), or name another with ANEW_TARGET_REF / ./scripts/ci --base <ref>" "$xn"
+  fi
+fi
+
+# --- shipped specs must say so ---
+for s in "$ROOT/specs/done/"[0-9]*.md; do
+  [ -f "$s" ] || continue
+  grep -q '^- Status:[[:space:]]*Shipped' "$s" || warn "specs/done/${s##*/} is not marked 'Status: Shipped'"
+done
+
+# --- shipped specs are immutable: no edit, deletion or rename under specs/done/ vs a base ref ---
+# gate() = WARN locally, FAIL under --strict (CI). Base ref: $ANEW_BASE_REF, else the merge-base
+# with the comparison branch (above; HEAD^ on that branch itself), else HEAD (uncommitted edits).
+if [ "$in_git" -eq 1 ] && [ "$base" != - ]; then
+  if [ -n "$base" ] && iscommit "$base"; then
+    changes=$(git -C "$ROOT" -c core.quotePath=false diff --relative --name-status -M "$base" -- specs/done/ 2>/dev/null)
+    shipped_viol=0
+    oldifs=$IFS; IFS='
+'
+    for line in $changes; do
+      st=$(printf '%s' "$line" | cut -f1)
+      src=$(printf '%s' "$line" | cut -f2)
+      case "$st" in
+        M*|D*|R*|C*)
+          gate "shipped spec changed: $src — shipped specs are immutable; open a new change request (/change)"
+          shipped_viol=$((shipped_viol + 1)) ;;
+      esac
+    done
+    IFS=$oldifs
+    [ "$shipped_viol" -eq 0 ] && ok "shipped specs unchanged vs $base (specs/done/ immutable)"
+
+    # --- new ships (added to specs/done/ vs the same base; already-shipped specs are never judged
+    # again): every criterion is ticked, or moved out at the ship gate (R-08) with its target on
+    # that line — `→ moved to B-<n>` (in specs/backlog.md) or `→ moved to spec <NNNN>` (open work:
+    # specs/active/, not itself); ASCII `->` too; a marker in backticks is quoted text. A sensitive
+    # spec moves nothing. Fail closed: a line with a checkbox followed (punctuation or emphasis
+    # between) by an AC-/CB-/PB- id is a criterion whatever its bullet; its FIRST box decides, only
+    # [x]/[X] is ticked; a "sensitive area(s)" declaration makes the spec sensitive unless its
+    # value starts with none or n/a.
+    # Bytes, not characters (LC_ALL=C): a spec in another encoding is read as it is. Untracked files
+    # count for any base (a ship not committed yet; spec 0021). Paths unquoted, workspace-relative. ---
+    lc_set=${LC_ALL+set}; lc_old=${LC_ALL-}; LC_ALL=C; export LC_ALL
+    new_ships=$(git -C "$ROOT" -c core.quotePath=false diff --relative --no-renames --name-status "$base" -- specs/done/ 2>/dev/null \
+      | awk -F'\t' '$1 == "A" { print $2 }')
+    new_ships="$new_ships
+$(git -C "$ROOT" -c core.quotePath=false ls-files --others --exclude-standard -- specs/done/ 2>/dev/null)"
+    oldifs=$IFS; IFS='
+'
+    for f in $new_ships; do
+      case "$f" in specs/done/[0-9]*.md) ;; *) continue ;; esac
+      [ -f "$ROOT/$f" ] || continue
+      self=${f##*/}; self=${self%%-*}
+      # Sensitive: a line that starts (after bullet / emphasis) with "sensitive area(s)" and a
+      # separator (: — -); its value, past emphasis, quotes or brackets, starts with none or n/a,
+      # or the spec is sensitive (an empty value too).
+      sensitive=0
+      awk '{ l = tolower($0)
+             if (l !~ /^[ \t]*([-*+]|[0-9]+[.)])?[ \t]*[*_]*sensitive area/) next
+             r = substr(l, index(l, "sensitive area") + 14)
+             sub(/^(\(s\)|s)/, "", r); sub(/^[*_ \t]*/, "", r)
+             if (r !~ /^(:|—|–|-)/) next
+             sub(/^(:|—|–|-)/, "", r); gsub(/<!--.*-->/, "", r); sub(/^[*_ \t`"'"'"'(\[]*/, "", r)
+             if (r ~ /^(none|n\/a)([^a-z]|$)/) next
+             found = 1 }
+           END { exit found ? 0 : 1 }' "$ROOT/$f" && sensitive=1
+      # Criterion lines, judged by their FIRST checkbox + id: "<x|o><TAB><id><TAB><line>".
+      lines=$(awk '{ if (!match($0, /\[[ xX]?\][^A-Za-z0-9]*(AC|CB|PB)-[0-9]+/)) next
+                     m = substr($0, RSTART, RLENGTH); t = (substr(m, 2, 1) ~ /[xX]/) ? "x" : "o"
+                     match(m, /(AC|CB|PB)-[0-9]+/); print t "\t" substr(m, RSTART, RLENGTH) "\t" $0 }' "$ROOT/$f")
+      [ -n "$lines" ] || warn "new ship has no criterion line: $f — a spec ships its criteria ([x] AC-n, or moved out)"
+      while IFS= read -r c; do   # a here-doc, not a pipe: gate() must count in this shell
+        case "$c" in o"$tab"*) ;; *) continue ;; esac   # ticked, or empty
+        c=${c#o"$tab"}; id=${c%%"$tab"*}; c=${c#*"$tab"}
+        # The marker counts after the id — after the closing ~~ when the id itself is struck —
+        # outside backticks.
+        rest=${c#*"$id"}
+        case "$c" in *"~~$id"*|*"~~ $id"*) case "$rest" in *"~~"*) rest=${rest#*"~~"} ;; esac ;; esac
+        target=$(printf '%s\n' "$rest" | sed 's/`[^`]*`//g' \
+          | sed -n -e 's/.*→ moved to \(.*\)/\1/p' -e 's/.*-> moved to \(.*\)/\1/p' | head -n 1)
+        if [ -z "$target" ]; then
+          gate "unchecked criterion in a new ship: $f $id — tick it ([x]) if VERIFY proved it, else move it out at the ship gate (→ moved to …, R-08)"
+          continue
+        fi
+        if [ "$sensitive" -eq 1 ]; then
+          gate "a sensitive-area criterion cannot be moved out: $f $id"
+          continue
+        fi
+        case "$target" in
+          B-[0-9]*)
+            b=$(printf '%s' "$target" | sed -E 's/^(B-[0-9]+).*/\1/')
+            grep -qF "**$b**" "$ROOT/specs/backlog.md" 2>/dev/null \
+              || gate "moved criterion has no backlog entry: $f $id → $b (specs/backlog.md)" ;;
+          spec\ [0-9]*)
+            n=$(printf '%s' "$target" | sed -E 's/^spec ([0-9]+).*/\1/')
+            found=0
+            for t in "$ROOT/specs/active/$n-"*.md; do [ -f "$t" ] && found=1; done
+            if [ "$n" = "$self" ]; then
+              gate "moved criterion targets its own spec: $f $id → spec $n"
+            elif [ "$found" -eq 0 ]; then
+              gate "moved criterion has no open target spec: $f $id → spec $n (must be in specs/active/)"
+            fi ;;
+          *) gate "moved criterion has no target: $f $id — write → moved to B-<n> or → moved to spec <NNNN>" ;;
+        esac
+      done <<EOF
+$lines
+EOF
+    done
+    if [ -n "$lc_set" ]; then LC_ALL=$lc_old; else unset LC_ALL; fi
+    IFS=$oldifs
+  else
+    cmp_gate "immutability check skipped — base ref '${base:-?}' cannot be resolved: fetch full history (CI: fetch-depth: 0), or set ANEW_BASE_REF / ./scripts/ci --base <ref>" "$base_named"
+  fi
+elif [ "$in_git" -eq 0 ]; then
+  warn "immutability check skipped — not a git repository"
+fi
+
+# --- adapter parity: every Claude Code command has a Cursor, a Copilot and a Codex counterpart ---
+# Runs only where adapters/ exists (the template, and repos that kept it). Missing = FAIL: README
+# promises the same commands in every tool. A Codex skill must also stay explicit-only, or Codex
+# could start a gated stage on its own.
+# holds <file> <text>: a line of <file> holds <text>, as grep -qsF finds it — with the shell's own
+# read and matching, no process per call (spec 0025). A missing or unreadable file holds nothing.
+holds() { [ -f "$1" ] && [ -r "$1" ] || return 1
+  while IFS= read -r _l || [ -n "$_l" ]; do case $_l in *"$2"*) return 0 ;; esac; done < "$1"; return 1; }
+if [ -d "$ROOT/adapters/claude-code/.claude/commands" ]; then
+  parity_fails=0
+  for c in "$ROOT/adapters/claude-code/.claude/commands/"*.md; do
+    [ -f "$c" ] || continue
+    x=${c##*/}; x=${x%.md}
+    [ -f "$ROOT/adapters/cursor/commands/$x.md" ] || { fail "adapter parity: $x missing in cursor"; parity_fails=$((parity_fails + 1)); }
+    [ -f "$ROOT/adapters/github-copilot/prompts/$x.prompt.md" ] || { fail "adapter parity: $x missing in github-copilot"; parity_fails=$((parity_fails + 1)); }
+    [ -f "$ROOT/adapters/codex/skills/$x/SKILL.md" ] || { fail "adapter parity: $x missing in codex"; parity_fails=$((parity_fails + 1)); }
+    holds "$ROOT/adapters/codex/skills/$x/agents/openai.yaml" "allow_implicit_invocation: false" || [ ! -f "$ROOT/adapters/codex/skills/$x/SKILL.md" ] || { fail "adapter parity: codex skill $x is not explicit-only (agents/openai.yaml)"; parity_fails=$((parity_fails + 1)); }
+  done
+  [ "$parity_fails" -eq 0 ] && ok "adapter parity: every Claude Code command exists for Cursor, Copilot and Codex"
+  # Command reference (docs/commands.md) has a section for every command and script — a reference
+  # that falls behind the commands is worse than none.
+  ref_fails=0
+  ref=$(cat "$ROOT/docs/commands.md" 2>/dev/null)   # read once; each heading is matched below
+  for c in "$ROOT/adapters/claude-code/.claude/commands/"*.md; do
+    [ -f "$c" ] || continue
+    x=${c##*/}; x=/${x%.md}
+    case $ref in *"### \`$x\`"*) ;; *) false ;; esac || { fail "command reference out of date: $x missing from docs/commands.md"; ref_fails=$((ref_fails + 1)); }
+  done
+  for s in init adopt upgrade doctor number check ci residue selftest; do
+    case $ref in *"### \`scripts/$s\`"*) ;; *) false ;; esac || { fail "command reference out of date: scripts/$s missing from docs/commands.md"; ref_fails=$((ref_fails + 1)); }
+  done
+  [ "$ref_fails" -eq 0 ] && ok "command reference covers every command (docs/commands.md)"
+fi
+
+# --- hygiene ---
+if [ -d "$ROOT/.claude/hooks" ]; then
+  for h in "$ROOT/.claude/hooks/"*.sh; do
+    [ -f "$h" ] && [ ! -x "$h" ] && warn "hook not executable: ${h#"$ROOT"/} (chmod +x it)"
+  done
+fi
+
+# --- fast output cited as evidence (docs/testing.md, Two speeds rule 2): every mode, WARN ---
+# Fast green is a working state; only full green is evidence. Shipped specs, and in CI the pull
+# request description from the event payload ($GITHUB_EVENT_PATH — read locally, no network).
+fast_only() { grep -qF 'CHECK GREEN (fast,' "$1" && ! grep -qF 'CHECK GREEN (full,' "$1"; }
+for s in "$ROOT"/specs/done/*.md; do
+  [ -f "$s" ] && fast_only "$s" && warn "fast output cited as evidence: ${s#"$ROOT"/} shows CHECK GREEN (fast, …) and no (full, …)"
+done
+if [ -f "${GITHUB_EVENT_PATH:-}" ] && grep -q '"pull_request"' "$GITHUB_EVENT_PATH" && fast_only "$GITHUB_EVENT_PATH"; then
+  warn "fast output cited as evidence: the pull request description shows CHECK GREEN (fast, …) and no (full, …)"
+fi
+# any host or none (spec 0021): the description as a plain-text file, $ANEW_DESCRIPTION_FILE
+if [ -n "${ANEW_DESCRIPTION_FILE:-}" ]; then
+  if [ ! -f "$ANEW_DESCRIPTION_FILE" ]; then
+    warn "ANEW_DESCRIPTION_FILE names no file: $ANEW_DESCRIPTION_FILE — the description was not read"
+  elif fast_only "$ANEW_DESCRIPTION_FILE"; then
+    warn "fast output cited as evidence: the request description shows CHECK GREEN (fast, …) and no (full, …)"
+  fi
+fi
+
+# --- evidence hygiene (docs/testing.md Evidence policy): path checks only, every mode, WARN ---
+# One find pass; the root .git and node_modules are pruned. A nested clone is reported once and
+# nothing inside it is reported again. .git files (submodules, worktrees) are not clones; ignored.
+hyg=$(find "$ROOT" \( -path "$ROOT/.git" -o -name node_modules \) -prune -o \
+  -type d \( -name .git -print -prune -o \( -name evidence -o -name .evidence \) -print \) 2>/dev/null)
+clones=$(printf '%s\n' "$hyg" | sed -n 's|/\.git$||p')
+oldifs=$IFS; IFS='
+'
+for c in $clones; do
+  warn "repository clone inside the working tree: ${c#"$ROOT"/} — clean-clone verification belongs in a temp dir outside the repo (docs/testing.md Evidence policy)"
+done
+for d in $hyg; do
+  case "$d" in */.git) continue ;; esac
+  inside=0
+  for c in $clones; do case "$d" in "$c"/*) inside=1 ;; esac; done
+  [ "$inside" -eq 0 ] && warn "evidence directory found: ${d#"$ROOT"/} — evidence is referenced, not stored (docs/testing.md Evidence policy)"
+done
+IFS=$oldifs
+
+echo "== result: $fails fail, $warns warn =="
+[ "$fails" -eq 0 ] || exit 1
+exit 0

@@ -1,0 +1,75 @@
+name: check
+on:
+  push:
+    branches: ['**']   # with tags-ignore alone, GitHub would run on no branch push
+    tags-ignore: ['spec/**', 'adr/**']   # number reservations (scripts/number), not releases
+  pull_request:
+
+jobs:
+  doctor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # doctor diffs specs/done/ against the PR's merge-base; a shallow clone has no base
+      # scripts/ci is the same verification on every host or none (docs/ci/README.md). A pull request
+      # compares with origin/<its base> (GITHUB_BASE_REF); a push with the default branch, whatever
+      # its name (actions/checkout leaves no origin/HEAD). Empty on pull_request = unset.
+      - name: Workspace health and self-test (doctor --strict, then selftest)
+        env:
+          ANEW_TARGET_REF: ${{ github.event_name == 'push' && format('origin/{0}', github.event.repository.default_branch) || '' }}
+        run: ./scripts/ci doctor selftest
+
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The bootstrap workflow may add toolchain setup steps here (e.g. setup-java, setup-node)
+      # to match the commands it writes into scripts/check.conf.
+      # --fast is for the inner loop only; CI always runs the full contract (docs/testing.md).
+      - name: Verification contract (skipped while scripts/check.conf does not exist — pre-bootstrap)
+        run: ./scripts/ci check
+
+  extension:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: extensions/vscode
+    steps:
+      - uses: actions/checkout@v4
+      # a project that adopted ANEW (scripts/adopt) has no extensions/: the job passes without it
+      - uses: actions/setup-node@v4
+        if: hashFiles('extensions/vscode/package.json') != ''
+        with:
+          node-version: 24
+      - name: Install (dev dependencies only)
+        if: hashFiles('extensions/vscode/package.json') != ''
+        run: npm ci
+      - name: Typecheck and tests (the integration tests run the real scripts/status and scripts/gate)
+        if: hashFiles('extensions/vscode/package.json') != ''
+        run: npm test
+      - name: Package the .vsix
+        if: hashFiles('extensions/vscode/package.json') != ''
+        run: npm run package
+
+  cli:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v4
+      # only the template has both: a project's own cli/ never runs this job (spec 0022, round 1 M-2)
+      - uses: actions/setup-node@v4
+        if: hashFiles('cli/src/anew.ts') != '' && hashFiles('.anew-dev/README.md') != ''
+        with:
+          node-version: 24
+      - name: Install (dev dependencies only)
+        if: hashFiles('cli/src/anew.ts') != '' && hashFiles('.anew-dev/README.md') != ''
+        run: npm ci
+      - name: Typecheck and tests (anew init, upgrade and install.sh against a local release source)
+        if: hashFiles('cli/src/anew.ts') != '' && hashFiles('.anew-dev/README.md') != ''
+        run: npm test
+      - name: Pack the npm tarball (@anewdev/create-anew)
+        if: hashFiles('cli/src/anew.ts') != '' && hashFiles('.anew-dev/README.md') != ''
+        run: npm run pack
