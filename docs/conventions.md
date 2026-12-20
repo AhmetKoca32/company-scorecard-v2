@@ -44,7 +44,7 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 - Eski döngü değişkeni semantiği — `go.mod` en az `go 1.24` — bootstrap
 - `time.Now()` doğrudan çağrısı — `Clock` arayüzü; gecikme/dönem/token süresi testleri deterministik olur — bootstrap
 - `float` ile para hesabı — `int64` minör birim; eşit taksitte artan kuruş deterministik dağıtılır, toplam sözleşme tutarına eşit kalır (`rapid` ile kanıtlanır) — bootstrap
-- Havuzdaki bağlantıda kalan `app.tenant_id` (RLS yanlış kiracıyı gösterir) — her işlemde `SET LOCAL`, kalıcı `SET` asla — bootstrap
+- Havuzdaki bağlantıda kalan `app.tenant_id` (RLS yanlış kiracıyı gösterir) — her işlemde `set_config(…, true)` (işlem yerel; `tenant.WithTx`), kalıcı `SET`/`set_config(…, false)` asla — bootstrap
 - Boş liste `null` serileşir ve önyüzü kırar — API'de boş liste `[]` döner — bootstrap
 - İstek bitince açık kalan sorgu/önbellek yazımı — her dış çağrı `ctx` ve zaman aşımıyla — bootstrap
 - Yazan komutun karne önbellek anahtarlarını düşürmeyi unutması (karne eski rakamı gösterir) — geçersiz kılma ayrı testle kanıtlanır (BR-7 zinciri) — bootstrap
@@ -56,6 +56,11 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 - `http.Server` yalnız `ReadHeaderTimeout` ile: yavaş gövde ve boş bağlantı goroutine tutar; sınırlı kaynağı (Argon2 yuvası) bekleyen istek bağlam süresiyle kesilmezse sınır DoS'a döner — dinleyici `server.NewHTTP` ile kurulur, girişin bağlam tavanı vardır (3 sn) ve testlidir — 0002
 - Kullanıcıyı devre dışı bırakmak yalnız `disabled_at` yazarsa açık erişim belirteci ömrü sonuna kadar çalışır — `Disable` oturumları aynı işlemde iptal eder, belirteç sorgusu da `disabled_at`'e bakar — 0002
 - Sızıntı testi (parola, belirteç, e-posta günlükte yok) üretim yolu hiçbir şey loglamadığında boş tamponla da geçer ve kendi yakalamasını kanıtlamaz — yakalamanın çalıştığı bilinen bir log satırıyla (kanarya) gösterilir; test yorumu gerçeği söyler — 0002
+- RLS tabloda **sahibi** ve **süper kullanıcıyı** bağlamaz: çalışma zamanı rolü sahip ya da süper kullanıcıysa izolasyon sessizce kapanır, testler de öyle yeşil kalır — çalışma zamanı kodu ve testleri `scorecard_app` ile bağlanır (`pg.Start().URL`), sahip yalnız tohumlama ve doğrulama içindir (`AdminURL`), `api` `CheckRuntimeRole` ile yanlış rolde kalkmaz — 0003
+- Bir sorgunun RLS'ten geçip geçmediğini yalnız süper kullanıcıyla denemek: `FORCE` ya da sahip yetkisi her şeyi gösterir — izolasyon testi kısıtlı rolle, bağlamsız ve bağlamlı, `RowsAffected`/satır sayısıyla yazılır; `UPDATE`/`DELETE` bağlamsız hata vermez, 0 satır döner — 0003
+- `tenant.WithTx` hata dönünce geri alır: kalıcı olması gereken karar (ör. yeniden kullanılan yenileme belirteci için oturum iptali) `fn`'den nil dönüp sentinel'i sonuçta taşır, yoksa iptal geri alınır — 0003
+- `identity_is_foreign_user`'da `IS DISTINCT FROM`: bağlamsız çağrıda her kullanıcı yabancı sayılır ve sahte `cross_tenant_access` olayı yazılır — `<>` kullanılır, bağlamsız çağrı `false` döner (testli) — 0003
+- Rol üyeliğini `pg_has_role(…, 'USAGE')` ile denetlemek: NOINHERIT üyeliği kaçırır ve rol `SET ROLE` ile sahibe geçer — `'MEMBER'` kullanılır — 0003
 
 ## Enforced by tooling
 `gofmt`, `go vet`, `golangci-lint`, `go build`, `govulncheck` (Go); `tsc --noEmit` (strict), ESLint, `npm audit` (web);

@@ -21,7 +21,13 @@
   Login'de e-posta başına 5 başarısızlıkta 15 dk kilit (bilinmeyen e-posta da aynı davranır, kilit uzatılmaz), IP başına dakikada 10 deneme (429).
 - **Yetki:** varsayılan reddet (default-deny). RBAC matrisi (sahip / satış / finans / görüntüleyici) application pipeline'ında
   zorunlu; her hücre testlidir. Satış yalnızca kendi tekliflerini yazar.
-- **Tenant izolasyonu:** `tenant_id` + zorunlu tenant koşulu + PostgreSQL RLS (`SET LOCAL`); başka kiracının kaydı **404**.
+- **Tenant izolasyonu:** `tenant_id` + zorunlu tenant koşulu + PostgreSQL RLS (`set_config(…, true)`, işlem yerel); başka kiracının kaydı **404**
+  ([ADR 0004](decisions/0004-rls-two-role-model.md)). Şirket bağlamı yalnız oturumdan türetilir, istemci (gövde, başlık, sorgu) değiştiremez.
+  Çalışma zamanı rolü sahip ya da süper kullanıcı değildir ve `api` başlarken denetlenir; **sahip rol üretimde süper kullanıcı olmamalı**.
+  RLS'in **iki** belgelenmiş istisnası vardır, ikisi de `SECURITY DEFINER`: giriş e-posta araması ve 404'ü sınıflandıran `identity_is_foreign_user`.
+  Yetki ihlali denemesi (başka kurumun kaydı) `cross_tenant_access` olayı olarak yazılır (aktör, hedef, zaman); olay bloklamayan sınırlı bir
+  kuyruktan yazılır, bu yüzden süreç çökerse ya da kuyruk taşarsa kaybolabilir (sayılır ve günlüğe yazılır). Kuyruk işçisi çalışma havuzunu
+  paylaşır: çok sayıda yabancı kimlik göndererek havuz rekabeti yaratmak genel gecikme olarak görünebilir, bir kimliğin varlığına bağlanamaz.
 - **Public teklif bağlantısı:** `crypto/rand` ile ≥128 bit token; veritabanında yalnızca **SHA-256 özeti**; varsayılan 21 gün geçerli, tek teklife bağlı.
   Görüntüleme ve onay IP + zaman damgasıyla EventLog'a yazılır; onaydan sonra tutar/revizyon özeti değiştirilemez.
 - **Rate limit:** public uçlarda IP + token bazlı, login'de brute force eşiği, iç API'de kullanıcı bazlı; aşımda 429. Eşikler yapılandırmadadır, pilotta kalibre edilir.
