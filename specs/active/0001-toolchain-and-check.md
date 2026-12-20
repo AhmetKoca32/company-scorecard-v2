@@ -1,56 +1,60 @@
 # Spec 0001 — Araç zinciri ve check adımları
 
-- Status: Approved
+- Status: Draft
 - Mode: lite
 - Plan: `specs/plans/0001-plan.md`
 - Self-critique: done
-- Sıra: walking skeleton'un 1/3'ü. Sonraki: 0002 (tenant'lı giriş), 0003 (boş karne ekranı). Bu spec ikisinin önkoşuludur.
+- Revision: 2 (2026-12-20, bağımsız review triage'ı; insan kabul etti)
+- Sıra: walking skeleton'un 1/4'ü. Sonraki: 0002 (giriş ve oturum), 0003 (tenant izolasyonu), 0004 (boş karne ekranı). Bu spec diğerlerinin önkoşuludur.
 
 ## Intent
 Geliştirici (ve bağımsız review/QA oturumları) projenin kodunu tek komutla doğrulayabilmeli: derleme, biçim, statik denetim,
 testler ve güvenlik taraması, hem hızlı hem tam profilde. Bugün `scripts/check.conf` yalnızca yorum satırı içeriyor; check hiçbir
 şeyi kanıtlamıyor. Başarı: Go servisi ile web kabuğu çalışan bir iskelet olarak vardır, `./scripts/check` gerçek adımlarla yeşil
-koşar, hiçbir süreç ya da veri bırakmaz ve CI aynı sözleşmeyi koşar. Bilinçli olarak yapılmayanlar: giriş, kurum (tenant) kavramı,
-herhangi bir iş ekranı, Redis, OpenTelemetry/Grafana, k6 yük testi.
+koşar, bir adım bozulduğunda kırmızı biter, hiçbir süreç ya da veri bırakmaz ve CI aynı sözleşmeyi koşar. Bilinçli olarak
+yapılmayanlar: giriş, kurum (tenant) kavramı, herhangi bir iş ekranı, Redis, OpenTelemetry/Grafana, k6 yük testi.
 
 ## Requirements
 - Depo, tek komutla (`./scripts/check`) Go ve web kodunu biçim, statik denetim, derleme ve testlerden geçirir; `--fast` yalnızca
   hızlı adımları, tam koşu bunlara ek olarak yavaş adımları (gerçek veritabanıyla entegrasyon testleri, güvenlik taramaları) çalıştırır.
-- Hızlı ve tam profil, bir test seçiciyle bölünür: sonradan eklenen bir test iki profilden birinde mutlaka koşar; liste ile bölme yok.
+- Hızlı ve tam profil, bir test seçicisiyle bölünür: her test hızlı kümede ya da yalnızca-tam kümede çalışır, hiçbiri dışarıda kalmaz;
+  liste ile bölme yok.
 - Yasak modül bağımlılıkları (`docs/architecture.md`) bir testle denetlenir; ihlal check'i kırar.
 - Entegrasyon testleri gerçek bir PostgreSQL ile, her koşuda boş bir veritabanıyla başlar; bir koşunun verisi sonrakine geçmez.
-- Check bittiğinde geriye çalışan süreç, konteyner ya da bekleyen veri bırakmaz.
-- Servis çalıştığında kendi durumunu dışarıya bildirir: hazırsa "hazır", veritabanına ulaşamıyorsa "hazır değil".
+- Check bittiğinde ya da yarıda kesildiğinde geriye çalışan süreç, konteyner ya da bekleyen veri bırakmaz.
+- Check adımlarından biri başarısız olursa check sıfır olmayan çıkış koduyla kırmızı biter ve hangi adımın başarısız olduğunu söyler.
+- Servis çalıştığında kendi durumunu dışarıya bildirir: hazırsa "hazır", veritabanına ulaşamıyorsa "hazır değil". Bu bildirim iç ayrıntı (sürüm, adres, hata metni) içermez.
 - Web uygulaması derlenir ve en küçük bir kabuk sayfası olarak yüklenir.
-- Makinenin gereksinimleri (Go sürümü, konteyner çalışma zamanı, Node sürümü) ve tam profilin ihtiyaç duyduğu ağ erişimi check'in başında doğrulanır; karşılanmayan gereksinim kırmızı sonuç verir ve atlanmaz.
+- Makinenin gereksinimleri check'in başında doğrulanır; karşılanmayan gereksinim kırmızı sonuç verir ve atlanmaz.
 - CI (GitHub), yerelde koşan aynı sözleşmeyi çalıştırır.
 
 ## User experience
 none — no user interface
 
-Bu spec'te kullanıcıya görünen bir ekran yok. İlişkili mockup (0002 ve 0003'ün ekranlarını içerir, bu spec'e ait ekran yok):
+Bu spec'te kullanıcıya görünen bir ekran yok. İlişkili mockup (0002 ve 0004'ün ekranlarını içerir, bu spec'e ait ekran yok):
 [Şirket Karnesi — Walking skeleton mockup](https://claude.ai/artifact/4Mby1hto9tsP9srwhXx79v), sabit sürüm `1797760678-5d44`.
 
 ## Constraints & out of scope
 - Sensitive area: none
-- Out of scope: giriş ve oturum (0002), tenant kavramı ve RLS (0002), Karne ekranı (0003), Redis, OpenTelemetry/Grafana, k6 yük testi
+- Out of scope: giriş ve oturum (0002), tenant kavramı ve RLS (0003), Karne ekranı (0004), Redis, OpenTelemetry/Grafana, k6 yük testi
   (`load` adımı `check.conf` içinde yorum olarak kalır), Docker imajı ve dağıtım, Google/Microsoft girişi.
 - Hedef stack: `docs/conventions.md` ("Language & framework versions"). Kesin sürümler PLAN'da kilitlenir.
-- Split: proposed 0001 → 0002 → 0003; kept as three — Ahmet KOCA, 2026-12-20 (clarify Q1).
+- Split: proposed 0001 → 0002 → 0003 → 0004; kept as four — Ahmet KOCA, 2026-12-20 (clarify Q1; review triage). 0001 is kept as one spec with 11 criteria: one capability, a verifiable toolchain — Ahmet KOCA, 2026-12-20.
 - Karar (self-critique 1): `govulncheck` ve `npm audit` ağ gerektirir. Ağ yoksa tam profil kırmızı biter ve eksiği (ağ) adıyla söyler; hızlı profil etkilenmez.
-- Karar (self-critique 2): sürümler tek yerde yazılıdır (`docs/conventions.md` ve bağımlılık kilit dosyaları) ve check başında `requires` ile doğrulanır. Kesin sürüm seçimi PLAN'da yapılır.
-- Karar (self-critique 3): süre hedefi yoktur; iki profilin süresi check'in kendi zamanlamalarından, en az 3 koşunun medyanı olarak raporlanır.
+- PLAN notları (kriter değil): sürümler tek yerde yazılır (`docs/conventions.md` ve bağımlılık kilit dosyaları) ve check başında doğrulanır; iki profilin süresi check'in kendi zamanlamalarından, en az 3 koşunun medyanı olarak raporlanır, süre hedefi yoktur.
 
 ## Acceptance criteria
 - [ ] AC-1 — `./scripts/check --fast` Go biçim, vet, lint, derleme, birim ve mimari testlerini ve web lint, tip denetimi ve bileşen testlerini çalıştırır; hiçbiri atlanmaz ve hepsi geçince yeşil biter.
 - [ ] AC-2 — `./scripts/check` (tam) AC-1'in adımlarına ek olarak gerçek PostgreSQL'e karşı entegrasyon testlerini, `govulncheck`'i ve yüksek ve üstü önem derecesinde `npm audit`'i çalıştırır; hepsi geçince yeşil biter.
-- [ ] AC-3 — Hızlı ve tam profil bir seçiciyle bölünür: seçicinin kapsadığı yeni bir test eklenince toplam çalışan test sayısı artar ve test iki profilden birinde koşar (test sayısı, bölme öncesiyle aynıdır).
+- [ ] AC-3 — Hızlı küme ile yalnızca-tam kümenin birleşimi tüm testlerdir: seçiciye uyan yeni bir test eklenince toplam çalışan test sayısı bir artar; hiçbir seçiciye uymayan bir test check'i kırmızı bitirir (sessizce atlanmaz).
 - [ ] AC-4 — Mimari testi, `domain` paketine yasak bir bağımlılık (ör. altyapı paketi) eklenince başarısız olur ve check kırmızı biter.
-- [ ] AC-5 — Entegrasyon testleri her koşuda boş bir veritabanıyla başlar: ilk koşuda yazılan bir satır ikinci koşuda görünmez.
-- [ ] AC-6 — Art arda iki check koşusundan sonra check'in başlattığı hiçbir süreç ya da konteyner kalmaz (`./scripts/residue`: `Residue: clean (fast + full)`).
-- [ ] AC-7 — Servis veritabanına ulaşabiliyorken sağlık sorgusu "hazır" döner; veritabanı durdurulunca "hazır değil" (HTTP 503) döner.
-- [ ] AC-8 — Web uygulaması derlenir ve kabuk sayfası bileşen testinde yüklenir (başlık "Şirket Karnesi").
-- [ ] AC-9 — Gereksinimlerden biri karşılanmazsa (Go ≥ 1.24, konteyner çalışma zamanı, Node ≥ 22; tam profilde ayrıca ağ erişimi) check başında kırmızı biter ve eksiği adıyla söyler, hızlı profil ağ eksikliğinden etkilenmez; `./scripts/doctor` her iki profilin bu makinede koşabildiğini bildirir. GitHub CI aynı sözleşmeyi koşar ve yeşil biter.
+- [ ] AC-5 — Biçim, lint, birim test, entegrasyon testi, `govulncheck` ve `npm audit` adım türlerinin her biri için bilerek bozulmuş bir örnek check'i sıfır olmayan çıkış koduyla kırmızı bitirir ve başarısız adımın adı çıktıda yer alır.
+- [ ] AC-6 — Entegrasyon testleri her koşuda boş bir veritabanıyla başlar: ilk koşuda yazılan bir satır ikinci koşuda görünmez.
+- [ ] AC-7 — Art arda iki check koşusundan sonra ve yarıda kesilmiş ya da başarısız bir koşudan sonra da check'in başlattığı hiçbir süreç ya da konteyner kalmaz (`./scripts/residue`: `Residue: clean (fast + full)`).
+- [ ] AC-8 — Servis veritabanına ulaşabiliyorken durum sorgusu "hazır" döner; veritabanı durdurulunca "hazır değil" (HTTP 503) döner; her iki yanıtta sürüm, adres ya da hata metni bulunmaz.
+- [ ] AC-9 — Web uygulaması derlenir ve kabuk sayfası bileşen testinde yüklenir (başlık "Şirket Karnesi").
+- [ ] AC-10 — Hızlı profilde Go ≥ 1.24 ya da Node ≥ 22, tam profilde bunlara ek olarak konteyner çalışma zamanı ve ağ erişimi karşılanmazsa check ilk adımdan önce kırmızı biter ve eksiği adıyla söyler; hızlı profil konteyner ya da ağ eksikliğinden etkilenmez.
+- [ ] AC-11 — `./scripts/doctor` her iki profilin bu makinede koşabildiğini bildirir ve GitHub CI aynı sözleşmeyi koşar ve yeşil biter.
 
 ## Definition of Done
 - [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
