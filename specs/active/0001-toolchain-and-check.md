@@ -1,6 +1,6 @@
 # Spec 0001 — Araç zinciri ve check adımları
 
-- Status: Draft
+- Status: Approved
 - Mode: lite
 - Plan: `specs/plans/0001-plan.md`
 - Self-critique: done
