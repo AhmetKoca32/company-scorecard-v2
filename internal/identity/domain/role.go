@@ -24,6 +24,13 @@ func ParseRole(s string) (Role, error) {
 	return "", ErrInvalidRole
 }
 
+// Profile is what one user of an organization may see of another: no e-mail, no credentials.
+type Profile struct {
+	ID   string
+	Name string
+	Role Role
+}
+
 // User is an account of an organization.
 type User struct {
 	ID               string
