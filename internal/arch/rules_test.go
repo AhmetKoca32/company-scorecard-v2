@@ -35,7 +35,8 @@ func layerOf(rel string) (module, layer string, ok bool) {
 
 // forbiddenDeps scans <root>/internal and returns every violation of the
 // forbidden-dependency list in docs/architecture.md that can be decided from
-// imports alone (rules 1, 2, 3, 4, 5). modulePath is the Go module path.
+// imports alone (rules 1, 2, 3, 4, 5). modulePath is the Go module path. Test files may import
+// test libraries (testify) in domain, so rule 1 skips *_test.go; rules 2-5 do not.
 func forbiddenDeps(root, modulePath string) ([]string, error) {
 	internal := filepath.Join(root, "internal")
 	var out []string
@@ -63,7 +64,7 @@ func forbiddenDeps(root, modulePath string) ([]string, error) {
 			report := func(rule int, why string) {
 				out = append(out, fmt.Sprintf("%s: imports %s — rule %d: %s", filepath.ToSlash(strings.TrimPrefix(path, root+string(filepath.Separator))), ip, rule, why))
 			}
-			if layer == "domain" && !isStdlib(ip) {
+			if layer == "domain" && !isStdlib(ip) && !strings.HasSuffix(path, "_test.go") {
 				report(1, "domain imports only the standard library")
 			}
 			target, inModule := strings.CutPrefix(ip, modulePath+"/internal/")

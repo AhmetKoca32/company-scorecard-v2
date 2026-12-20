@@ -43,6 +43,7 @@ func TestForbiddenDependencyFixture(t *testing.T) {
 	write(t, root, "internal/quotes/http/h.go", "package http\nimport _ \""+modulePath+"/internal/quotes/domain\"\n")
 	write(t, root, "internal/jobs/app/a.go", "package app\nimport _ \""+modulePath+"/internal/quotes/domain\"\n")
 	write(t, root, "internal/publicquote/app/a.go", "package app\nimport _ \""+modulePath+"/internal/identity/app\"\n")
+	write(t, root, "internal/identity/domain/ok_test.go", "package domain\nimport _ \"github.com/stretchr/testify/require\"\n")
 	write(t, root, "internal/identity/domain/ok.go", "package domain\nimport _ \"time\"\n")
 	got, err := forbiddenDeps(root, modulePath)
 	if err != nil {
