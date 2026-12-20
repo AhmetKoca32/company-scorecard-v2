@@ -1,6 +1,6 @@
 # Spec 0001 — Araç zinciri ve check adımları
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0001-plan.md`
 - Self-critique: done
@@ -44,24 +44,24 @@ Bu spec'te kullanıcıya görünen bir ekran yok. İlişkili mockup (0002 ve 000
 - PLAN notları (kriter değil): sürümler tek yerde yazılır (`docs/conventions.md` ve bağımlılık kilit dosyaları) ve check başında doğrulanır; iki profilin süresi check'in kendi zamanlamalarından, en az 3 koşunun medyanı olarak raporlanır, süre hedefi yoktur.
 
 ## Acceptance criteria
-- [ ] AC-1 — `./scripts/check --fast` Go biçim, vet, lint, derleme, birim ve mimari testlerini ve web lint, tip denetimi ve bileşen testlerini çalıştırır; hiçbiri atlanmaz ve hepsi geçince yeşil biter.
-- [ ] AC-2 — `./scripts/check` (tam) AC-1'in adımlarına ek olarak gerçek PostgreSQL'e karşı entegrasyon testlerini, `govulncheck`'i ve yüksek ve üstü önem derecesinde `npm audit`'i çalıştırır; hepsi geçince yeşil biter.
-- [ ] AC-3 — Hızlı küme ile yalnızca-tam kümenin birleşimi tüm testlerdir: seçiciye uyan yeni bir test eklenince toplam çalışan test sayısı bir artar; hiçbir seçiciye uymayan bir test check'i kırmızı bitirir (sessizce atlanmaz).
-- [ ] AC-4 — Mimari testi, `domain` paketine yasak bir bağımlılık (ör. altyapı paketi) eklenince başarısız olur ve check kırmızı biter.
-- [ ] AC-5 — Biçim, lint, birim test, entegrasyon testi, `govulncheck` ve `npm audit` adım türlerinin her biri için bilerek bozulmuş bir örnek check'i sıfır olmayan çıkış koduyla kırmızı bitirir ve başarısız adımın adı çıktıda yer alır.
-- [ ] AC-6 — Entegrasyon testleri her koşuda boş bir veritabanıyla başlar: ilk koşuda yazılan bir satır ikinci koşuda görünmez.
-- [ ] AC-7 — Art arda iki check koşusundan sonra ve yarıda kesilmiş ya da başarısız bir koşudan sonra da check'in başlattığı hiçbir süreç ya da konteyner kalmaz (`./scripts/residue`: `Residue: clean (fast + full)`).
-- [ ] AC-8 — Servis veritabanına ulaşabiliyorken durum sorgusu "hazır" döner; veritabanı durdurulunca "hazır değil" (HTTP 503) döner; her iki yanıtta sürüm, adres ya da hata metni bulunmaz.
-- [ ] AC-9 — Web uygulaması derlenir ve kabuk sayfası bileşen testinde yüklenir (başlık "Şirket Karnesi").
-- [ ] AC-10 — Hızlı profilde Go ≥ 1.26 ya da Node ≥ 22, tam profilde bunlara ek olarak konteyner çalışma zamanı ve ağ erişimi karşılanmazsa check ilk adımdan önce kırmızı biter ve eksiği adıyla söyler; hızlı profil konteyner ya da ağ eksikliğinden etkilenmez.
-- [ ] AC-11 — `./scripts/doctor` her iki profilin bu makinede koşabildiğini bildirir ve GitHub CI aynı sözleşmeyi koşar ve yeşil biter.
+- [x] AC-1 — `./scripts/check --fast` Go biçim, vet, lint, derleme, birim ve mimari testlerini ve web lint, tip denetimi ve bileşen testlerini çalıştırır; hiçbiri atlanmaz ve hepsi geçince yeşil biter.
+- [x] AC-2 — `./scripts/check` (tam) AC-1'in adımlarına ek olarak gerçek PostgreSQL'e karşı entegrasyon testlerini, `govulncheck`'i ve yüksek ve üstü önem derecesinde `npm audit`'i çalıştırır; hepsi geçince yeşil biter.
+- [x] AC-3 — Hızlı küme ile yalnızca-tam kümenin birleşimi tüm testlerdir: seçiciye uyan yeni bir test eklenince toplam çalışan test sayısı bir artar; hiçbir seçiciye uymayan bir test check'i kırmızı bitirir (sessizce atlanmaz).
+- [x] AC-4 — Mimari testi, `domain` paketine yasak bir bağımlılık (ör. altyapı paketi) eklenince başarısız olur ve check kırmızı biter.
+- [x] AC-5 — Biçim, lint, birim test, entegrasyon testi, `govulncheck` ve `npm audit` adım türlerinin her biri için bilerek bozulmuş bir örnek check'i sıfır olmayan çıkış koduyla kırmızı bitirir ve başarısız adımın adı çıktıda yer alır.
+- [x] AC-6 — Entegrasyon testleri her koşuda boş bir veritabanıyla başlar: ilk koşuda yazılan bir satır ikinci koşuda görünmez.
+- [x] AC-7 — Art arda iki check koşusundan sonra ve yarıda kesilmiş ya da başarısız bir koşudan sonra da check'in başlattığı hiçbir süreç ya da konteyner kalmaz (`./scripts/residue`: `Residue: clean (fast + full)`).
+- [x] AC-8 — Servis veritabanına ulaşabiliyorken durum sorgusu "hazır" döner; veritabanı durdurulunca "hazır değil" (HTTP 503) döner; her iki yanıtta sürüm, adres ya da hata metni bulunmaz.
+- [x] AC-9 — Web uygulaması derlenir ve kabuk sayfası bileşen testinde yüklenir (başlık "Şirket Karnesi").
+- [x] AC-10 — Hızlı profilde Go ≥ 1.26 ya da Node ≥ 22, tam profilde bunlara ek olarak konteyner çalışma zamanı ve ağ erişimi karşılanmazsa check ilk adımdan önce kırmızı biter ve eksiği adıyla söyler; hızlı profil konteyner ya da ağ eksikliğinden etkilenmez.
+- [x] AC-11 — `./scripts/doctor` her iki profilin bu makinede koşabildiğini bildirir ve GitHub CI aynı sözleşmeyi koşar ve yeşil biter.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
