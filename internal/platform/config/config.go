@@ -68,7 +68,6 @@ const minHMACKeyBytes = 32
 // LoadAuth builds the authentication settings from the environment. LOG_HMAC_KEY is required.
 func LoadAuth(lookup func(string) (string, bool)) (Auth, error) {
 	a := Auth{
-		Argon2MemoryKiB: 64 * 1024, Argon2Time: 3, Argon2Threads: 2,
 		MaxConcurrentHashes: 8, MaxFailures: 5, LockDuration: 15 * time.Minute,
 		LoginRatePerMinute: 10, AccessTTL: 15 * time.Minute, RefreshTTL: 7 * 24 * time.Hour,
 		CookieSecure: true,
@@ -83,14 +82,14 @@ func LoadAuth(lookup func(string) (string, bool)) (Auth, error) {
 	a.LogHMACKey = []byte(key)
 
 	var err error
+	if a.Argon2MemoryKiB, a.Argon2Time, a.Argon2Threads, err = LoadArgon2(lookup); err != nil {
+		return Auth{}, err
+	}
 	ints := []struct {
 		name string
 		dst  func(int)
 		min  int
 	}{
-		{"ARGON2_MEMORY_KIB", func(v int) { a.Argon2MemoryKiB = uint32(v) }, 8},
-		{"ARGON2_TIME", func(v int) { a.Argon2Time = uint32(v) }, 1},
-		{"ARGON2_THREADS", func(v int) { a.Argon2Threads = uint8(v) }, 1},
 		{"MAX_CONCURRENT_HASHES", func(v int) { a.MaxConcurrentHashes = v }, 1},
 		{"LOGIN_MAX_FAILURES", func(v int) { a.MaxFailures = v }, 1},
 		{"LOGIN_LOCK_MINUTES", func(v int) { a.LockDuration = time.Duration(v) * time.Minute }, 1},
@@ -131,4 +130,31 @@ func LoadAuth(lookup func(string) (string, bool)) (Auth, error) {
 		return Auth{}, err
 	}
 	return a, nil
+}
+
+// LoadArgon2 reads the Argon2id cost parameters (ARGON2_MEMORY_KIB, ARGON2_TIME, ARGON2_THREADS).
+// The defaults are the production setting; the setup command needs only these.
+func LoadArgon2(lookup func(string) (string, bool)) (memoryKiB, timeCost uint32, threads uint8, err error) {
+	memoryKiB, timeCost, threads = 64*1024, 3, 2
+	for _, f := range []struct {
+		name string
+		dst  func(int)
+		min  int
+	}{
+		{"ARGON2_MEMORY_KIB", func(v int) { memoryKiB = uint32(v) }, 8},
+		{"ARGON2_TIME", func(v int) { timeCost = uint32(v) }, 1},
+		{"ARGON2_THREADS", func(v int) { threads = uint8(v) }, 1},
+	} {
+		v, ok := lookup(f.name)
+		if !ok || v == "" {
+			continue
+		}
+		n, perr := strconv.Atoi(v)
+		if perr != nil || n < f.min || n > 1<<20 || (f.name == "ARGON2_THREADS" && n > 255) {
+			err = errors.Join(err, fmt.Errorf("config: %s %q is not a valid value", f.name, v))
+			continue
+		}
+		f.dst(n)
+	}
+	return memoryKiB, timeCost, threads, err
 }

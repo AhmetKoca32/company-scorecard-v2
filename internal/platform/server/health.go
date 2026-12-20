@@ -30,10 +30,3 @@ func ReadyHandler(p Pinger) http.Handler {
 		_, _ = w.Write([]byte("ready"))
 	})
 }
-
-// New returns the service router.
-func New(p Pinger) http.Handler {
-	mux := http.NewServeMux()
-	mux.Handle("GET /readyz", ReadyHandler(p))
-	return mux
-}

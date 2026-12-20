@@ -12,11 +12,10 @@ import (
 
 // Event kinds written to the event log.
 const (
-	EventLoginFailed    = "login_failed"
-	EventLoginBlocked   = "login_blocked_locked"
-	EventAccountLocked  = "account_locked"
-	EventRefreshReuse   = "refresh_token_reused"
-	EventLoginRateLimit = "login_rate_limited"
+	EventLoginFailed   = "login_failed"
+	EventLoginBlocked  = "login_blocked_locked"
+	EventAccountLocked = "account_locked"
+	EventRefreshReuse  = "refresh_token_reused"
 )
 
 // Settings are the tunable thresholds (spec 0002; configuration in internal/platform/config).
@@ -153,9 +152,4 @@ func (s *Service) fail(ctx context.Context, email, ip, tenant string, now time.T
 		return &LockedError{Until: until}
 	}
 	return ErrBadCredential
-}
-
-// RateLimited records that a request was refused by the per-IP limiter. It touches no counter.
-func (s *Service) RateLimited(ctx context.Context, ip string) {
-	s.record(ctx, Event{Kind: EventLoginRateLimit, IP: ip})
 }
