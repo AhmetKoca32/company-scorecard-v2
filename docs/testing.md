@@ -18,8 +18,7 @@ dosyalarda ve `TestIntegration…` adlı fonksiyonlardadır (hız bölmesi: Two 
 
 **Konteyner kalıntısı:** `scripts/residue` süreç ve belleği ölçer, konteyneri ölçmez. Konteyner kanıtı: koşudan önce ve
 sonra (Ryuk'un çıkması için ~10 sn bekleyerek) `docker ps -a -q` çıktısı eşit olmalı. macOS'ta `residue`, `launchd`
-altına geçen Spotlight (`mdworker_shared`) işlerini check'in yetimi sayabilir (yanlış pozitif; insan kararı bekliyor,
-0001 build teslim notu).
+altına geçen Spotlight (`mdworker_shared`) işlerini check'in yetimi sayabilir (yanlış pozitif, `specs/backlog.md` B-12).
 
 | Katman | Araç | Neden |
 |---|---|---|
