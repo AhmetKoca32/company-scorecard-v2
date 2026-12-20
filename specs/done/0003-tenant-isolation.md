@@ -1,6 +1,6 @@
 # Spec 0003 — Tenant bağlama ve veri izolasyonu
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0003-plan.md`
 - Self-critique: done
@@ -38,22 +38,22 @@ Bu spec'te kullanıcıya görünen bir ekran yok. İlişkili mockup (ekranlar 00
 - Split: proposed 0002 (giriş) ve 0003 (tenant) ayrı; 0003 is kept as one spec with 9 criteria — Ahmet KOCA, 2026-12-20.
 
 ## Acceptance criteria
-- [ ] AC-1 — Kurum A kullanıcısı, istekle (gövde, başlık ya da sorgu) kurum B'nin kimliğini gönderse de yalnızca kurum A bağlamında çalışır; B'nin verisine erişemez.
-- [ ] AC-2 — Kurum A'nın kullanıcısı, kendi kurumundaki bir kullanıcının profilini (ad, rol) kimliğiyle görebilir.
-- [ ] AC-3 — Kurum B'deki bir kullanıcının kimliğiyle yapılan istek, var olmayan bir kimlikle yapılan istekle aynı durum kodunu (404) ve aynı gövdeyi döndürür.
-- [ ] AC-4 — Şirket bağlamı kurulmamış bir veritabanı bağlantısı, kuruma ait örnek tablodan hiçbir satır okuyamaz ve hiçbir satır yazamaz.
-- [ ] AC-5 — Kurum A bağlamıyla çalışan ve şirket koşulu içermeyen bir sorgu, kurum B'nin satırlarını döndürmez (yalnızca veritabanı düzeyi zorlama ile).
-- [ ] AC-6 — Aynı bağlantıdan art arda kurum A ve sonra kurum B için yapılan istekler yalnızca kendi kurumlarının verisini görür; bir bağlamın değeri bağlantıda kalmaz.
-- [ ] AC-7 — Giriş sırasındaki e-posta araması şirket bağlamı kurulmadan yalnızca e-postayı kullanıcıyla eşleştirir; bu yolda başka hiçbir kuruma ait tabloya erişilemez.
-- [ ] AC-8 — Başka kurumun kaydına yapılan her erişim girişimi olay günlüğüne (aktör, hedef kimlik, zaman) yazılır ve kullanıcıya verilen yanıt AC-3'teki yanıttır.
-- [ ] AC-9 — AC-1, AC-3 ve AC-5'teki izolasyon davranışı dört rolün her biri için aynıdır.
+- [x] AC-1 — Kurum A kullanıcısı, istekle (gövde, başlık ya da sorgu) kurum B'nin kimliğini gönderse de yalnızca kurum A bağlamında çalışır; B'nin verisine erişemez.
+- [x] AC-2 — Kurum A'nın kullanıcısı, kendi kurumundaki bir kullanıcının profilini (ad, rol) kimliğiyle görebilir.
+- [x] AC-3 — Kurum B'deki bir kullanıcının kimliğiyle yapılan istek, var olmayan bir kimlikle yapılan istekle aynı durum kodunu (404) ve aynı gövdeyi döndürür.
+- [x] AC-4 — Şirket bağlamı kurulmamış bir veritabanı bağlantısı, kuruma ait örnek tablodan hiçbir satır okuyamaz ve hiçbir satır yazamaz.
+- [x] AC-5 — Kurum A bağlamıyla çalışan ve şirket koşulu içermeyen bir sorgu, kurum B'nin satırlarını döndürmez (yalnızca veritabanı düzeyi zorlama ile).
+- [x] AC-6 — Aynı bağlantıdan art arda kurum A ve sonra kurum B için yapılan istekler yalnızca kendi kurumlarının verisini görür; bir bağlamın değeri bağlantıda kalmaz.
+- [x] AC-7 — Giriş sırasındaki e-posta araması şirket bağlamı kurulmadan yalnızca e-postayı kullanıcıyla eşleştirir; bu yolda başka hiçbir kuruma ait tabloya erişilemez.
+- [x] AC-8 — Başka kurumun kaydına yapılan her erişim girişimi olay günlüğüne (aktör, hedef kimlik, zaman) yazılır ve kullanıcıya verilen yanıt AC-3'teki yanıttır.
+- [x] AC-9 — AC-1, AC-3 ve AC-5'teki izolasyon davranışı dört rolün her biri için aynıdır.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
