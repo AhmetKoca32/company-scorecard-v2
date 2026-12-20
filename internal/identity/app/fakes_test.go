@@ -58,7 +58,43 @@ type fakeIDs struct{ n int }
 
 func (f *fakeIDs) New(time.Time) (string, error) { f.n++; return fmt.Sprintf("id-%d", f.n), nil }
 
-type fakeUsers struct{ byEmail map[string]domain.User }
+type fakeUsers struct {
+	byEmail map[string]domain.User
+	// profiles is keyed "<organization>/<id>"; foreign lists ids that belong to another organization.
+	profiles   map[string]domain.Profile
+	foreign    map[string]bool
+	foreignErr error
+	profileErr error
+	calls      struct{ profile, foreign int }
+}
+
+func (f *fakeUsers) ProfileByID(_ context.Context, org, id string) (domain.Profile, error) {
+	f.calls.profile++
+	if f.profileErr != nil {
+		return domain.Profile{}, f.profileErr
+	}
+	if p, ok := f.profiles[org+"/"+id]; ok {
+		return p, nil
+	}
+	return domain.Profile{}, app.ErrNotFound
+}
+
+func (f *fakeUsers) IsForeignUser(_ context.Context, _, id string) (bool, error) {
+	f.calls.foreign++
+	return f.foreign[id], f.foreignErr
+}
+
+// fakeSink records what the service hands to the audit sink.
+type fakeSink struct {
+	mu   sync.Mutex
+	list []app.Event
+}
+
+func (f *fakeSink) Enqueue(e app.Event) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.list = append(f.list, e)
+}
 
 func (f *fakeUsers) ByEmail(_ context.Context, e string) (domain.User, error) {
 	if u, ok := f.byEmail[e]; ok {
@@ -230,6 +266,7 @@ type rig struct {
 	users    *fakeUsers
 	throttle *fakeThrottle
 	events   *fakeEvents
+	sink     *fakeSink
 	sessions *fakeSessions
 }
 
@@ -238,10 +275,10 @@ var epoch = time.Date(2026, 3, 1, 14, 0, 0, 0, time.UTC)
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	r := &rig{
-		clock: clock.NewFake(epoch), hasher: &fakeHasher{}, users: &fakeUsers{byEmail: map[string]domain.User{}},
+		clock: clock.NewFake(epoch), hasher: &fakeHasher{}, users: &fakeUsers{byEmail: map[string]domain.User{}, profiles: map[string]domain.Profile{}, foreign: map[string]bool{}}, sink: &fakeSink{},
 		throttle: &fakeThrottle{rows: map[string]*throttleRow{}}, events: &fakeEvents{}, sessions: newFakeSessions(),
 	}
-	r.svc = app.NewService(app.Deps{Users: r.users, Throttle: r.throttle, Sessions: r.sessions, Events: r.events,
+	r.svc = app.NewService(app.Deps{Users: r.users, Throttle: r.throttle, Sessions: r.sessions, Events: r.events, Audit: r.sink,
 		Hasher: r.hasher, Tokens: &fakeTokens{}, Norm: fakeNorm{}, Clock: r.clock, IDs: &fakeIDs{},
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))},
 		app.Settings{MaxFailures: 5, LockFor: 15 * time.Minute, AccessTTL: 15 * time.Minute, RefreshTTL: 7 * 24 * time.Hour})

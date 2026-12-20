@@ -78,6 +78,18 @@ func asUser(t *testing.T, raw, user, password, db string) string {
 	return u.String()
 }
 
+// AdminExec runs one statement as the owner.
+func (i *Instance) AdminExec(t *testing.T, sql string) {
+	t.Helper()
+	i.adminExec(t, t.Context(), sql)
+}
+
+// RoleURL is the connection string of any role of this container, optionally to another database.
+func (i *Instance) RoleURL(t *testing.T, role, password, database string) string {
+	t.Helper()
+	return asUser(t, i.AdminURL, role, password, database)
+}
+
 func (i *Instance) adminExec(t *testing.T, ctx context.Context, sql string) {
 	t.Helper()
 	p, err := pgxpool.New(ctx, i.AdminURL)

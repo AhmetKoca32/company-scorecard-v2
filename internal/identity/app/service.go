@@ -16,6 +16,8 @@ const (
 	EventLoginBlocked  = "login_blocked_locked"
 	EventAccountLocked = "account_locked"
 	EventRefreshReuse  = "refresh_token_reused"
+	// EventCrossTenantAccess: a user asked for a record of another organization (spec 0003, AC-8).
+	EventCrossTenantAccess = "cross_tenant_access"
 )
 
 // Settings are the tunable thresholds (spec 0002; configuration in internal/platform/config).
@@ -32,6 +34,7 @@ type Deps struct {
 	Throttle ThrottleStore
 	Sessions SessionStore
 	Events   EventLog
+	Audit    AuditSink // events that must not slow a response (profile reads); required where Profile is served
 	Hasher   Hasher
 	Tokens   Tokens
 	Norm     EmailNormalizer

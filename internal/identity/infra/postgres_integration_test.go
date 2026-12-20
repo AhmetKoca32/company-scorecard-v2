@@ -34,6 +34,8 @@ type env struct {
 	pool *pgxpool.Pool
 	st   *infra.Postgres
 	seed *infra.Postgres
+	// runtimeURL connects as the runtime role, for tests that run SQL the way the application would.
+	runtimeURL string
 }
 
 func setup(t *testing.T) env {
@@ -50,7 +52,7 @@ func setup(t *testing.T) env {
 	}
 	t.Cleanup(rt.Close)
 	dg := infra.NewDigester([]byte("0123456789abcdef0123456789abcdef"))
-	return env{pool: admin, st: infra.NewPostgres(rt.Pool, idGen{}, dg), seed: infra.NewPostgres(admin, idGen{}, dg)}
+	return env{pool: admin, st: infra.NewPostgres(rt.Pool, idGen{}, dg), seed: infra.NewPostgres(admin, idGen{}, dg), runtimeURL: inst.URL}
 }
 
 func (e env) org(t *testing.T) string {

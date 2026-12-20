@@ -40,12 +40,12 @@ func NewAuditLog(w *eventlog.Writer, d *Digester, c clock.Clock) *AuditLog {
 
 // Record stores the event with the e-mail replaced by its digest.
 func (a *AuditLog) Record(ctx context.Context, e app.Event) error {
-	subject := ""
-	if e.Email != "" { // events without an address (refresh reuse, rate limit) have no subject
+	subject := e.Subject
+	if subject == "" && e.Email != "" { // events without an address (refresh reuse, rate limit) have no subject
 		subject = a.d.Digest(e.Email)
 	}
 	if err := a.w.Append(ctx, eventlog.Entry{
-		OccurredAt: a.c.Now(), TenantID: e.TenantID, Kind: e.Kind, Subject: subject, IP: e.IP,
+		OccurredAt: a.c.Now(), TenantID: e.TenantID, ActorID: e.ActorID, Kind: e.Kind, Subject: subject, IP: e.IP,
 	}); err != nil {
 		return fmt.Errorf("audit: %w", err)
 	}

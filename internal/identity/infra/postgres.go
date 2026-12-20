@@ -99,6 +99,37 @@ func (p *Postgres) CreateUser(ctx context.Context, u domain.User) error {
 	return fmt.Errorf("users: create: %w", err)
 }
 
+// ProfileByID reads a user inside the organization's tenant. The condition on organization_id is the
+// application's layer; row-level security is the database's, and either alone is enough.
+func (p *Postgres) ProfileByID(ctx context.Context, orgID, id string) (domain.Profile, error) {
+	var pr domain.Profile
+	var role string
+	err := tenant.WithTx(ctx, p.pool, orgID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select id, name, role from users where id = $1 and organization_id = $2`, id, orgID).
+			Scan(&pr.ID, &pr.Name, &role)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Profile{}, app.ErrNotFound
+	}
+	if err != nil {
+		return domain.Profile{}, fmt.Errorf("users: profile: %w", err)
+	}
+	pr.Role = domain.Role(role)
+	return pr, nil
+}
+
+// IsForeignUser asks the second documented RLS exception whether id is another organization's user.
+func (p *Postgres) IsForeignUser(ctx context.Context, orgID, id string) (bool, error) {
+	var foreign bool
+	err := tenant.WithTx(ctx, p.pool, orgID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select public.identity_is_foreign_user($1::uuid)`, id).Scan(&foreign)
+	})
+	if err != nil {
+		return false, fmt.Errorf("users: foreign check: %w", err)
+	}
+	return foreign, nil
+}
+
 // Disable marks an account disabled and revokes its sessions in the same transaction, so an open
 // access token stops working at once instead of at its expiry (review L-1).
 func (p *Postgres) Disable(ctx context.Context, email string) error {

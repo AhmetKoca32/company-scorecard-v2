@@ -16,6 +16,7 @@ import (
 type Entry struct {
 	OccurredAt time.Time
 	TenantID   string
+	ActorID    string // the acting user; empty when there is none
 	Kind       string
 	Subject    string
 	IP         string
@@ -51,9 +52,13 @@ func (w *Writer) Append(ctx context.Context, e Entry) error {
 	if e.TenantID != "" {
 		tenant = e.TenantID
 	}
+	var actor any
+	if e.ActorID != "" {
+		actor = e.ActorID
+	}
 	_, err = w.pool.Exec(ctx,
-		`insert into event_log (id, occurred_at, tenant_id, kind, subject, ip) values ($1, $2, $3, $4, $5, $6)`,
-		eid, e.OccurredAt, tenant, clip(e.Kind, maxKind), clip(e.Subject, maxSubject), clip(e.IP, maxIP))
+		`insert into event_log (id, occurred_at, tenant_id, actor_id, kind, subject, ip) values ($1, $2, $3, $4, $5, $6, $7)`,
+		eid, e.OccurredAt, tenant, actor, clip(e.Kind, maxKind), clip(e.Subject, maxSubject), clip(e.IP, maxIP))
 	if err != nil {
 		return fmt.Errorf("eventlog: append: %w", err)
 	}
