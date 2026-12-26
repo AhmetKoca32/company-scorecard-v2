@@ -14,7 +14,8 @@ import (
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/scorecard/app"
 )
 
-// timeout bounds one query; the screen gives up after 10 seconds, so the server answers before that.
+// timeout bounds one request, the session lookup of Auth included; the screen gives up after 10
+// seconds, so the server answers before that.
 const timeout = 5 * time.Second
 
 // Service is the query the handler serves.
@@ -49,7 +50,16 @@ func New(o Options) (*Handler, error) {
 
 // Routes registers the endpoint on mux.
 func (h *Handler) Routes(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/scorecard", h.o.Auth(http.HandlerFunc(h.get)))
+	mux.Handle("GET /api/v1/scorecard", limit(h.o.Auth(http.HandlerFunc(h.get))))
+}
+
+// limit gives the whole chain behind it one deadline.
+func limit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 type userJSON struct {
@@ -89,13 +99,12 @@ type scorecardJSON struct {
 // a query or a body.
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	v, ok := h.o.Viewer(r.Context())
+	ctx := r.Context()
+	v, ok := h.o.Viewer(ctx)
 	if !ok {
 		unauthorized(w)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), timeout)
-	defer cancel()
 	res, err := h.o.Service.Get(ctx, v)
 	switch {
 	case err == nil:

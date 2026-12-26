@@ -123,3 +123,19 @@ func TestScorecardErrorLogCarriesRequestAndTenant(t *testing.T) {
 		}
 	}
 }
+
+func TestScorecardDeadlineCoversAuth(t *testing.T) {
+	var left time.Duration
+	auth := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if d, ok := r.Context().Deadline(); ok {
+				left = time.Until(d)
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+	serve(t, Options{Service: &fakeService{}, Auth: auth, Viewer: signedIn})
+	if left <= 0 || left > timeout {
+		t.Fatalf("the session lookup must run under the request's deadline, had %v left", left)
+	}
+}
