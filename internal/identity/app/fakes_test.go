@@ -65,7 +65,9 @@ type fakeUsers struct {
 	foreign    map[string]bool
 	foreignErr error
 	profileErr error
-	calls      struct{ profile, foreign int }
+	// headers is keyed like profiles.
+	headers map[string]app.HeaderView
+	calls   struct{ profile, foreign int }
 }
 
 func (f *fakeUsers) ProfileByID(_ context.Context, org, id string) (domain.Profile, error) {
@@ -82,6 +84,16 @@ func (f *fakeUsers) ProfileByID(_ context.Context, org, id string) (domain.Profi
 func (f *fakeUsers) IsForeignUser(_ context.Context, _, id string) (bool, error) {
 	f.calls.foreign++
 	return f.foreign[id], f.foreignErr
+}
+
+func (f *fakeUsers) HeaderFacts(_ context.Context, org, id string) (app.HeaderView, error) {
+	if f.profileErr != nil {
+		return app.HeaderView{}, f.profileErr
+	}
+	if h, ok := f.headers[org+"/"+id]; ok {
+		return h, nil
+	}
+	return app.HeaderView{}, app.ErrNotFound
 }
 
 // fakeSink records what the service hands to the audit sink.

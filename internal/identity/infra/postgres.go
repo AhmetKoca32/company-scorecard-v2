@@ -130,6 +130,31 @@ func (p *Postgres) IsForeignUser(ctx context.Context, orgID, id string) (bool, e
 	return foreign, nil
 }
 
+// HeaderFacts reads a user's name and role and the organization's name and time zone inside the
+// tenant. Only the granted columns of organizations are named (migration 0003).
+func (p *Postgres) HeaderFacts(ctx context.Context, orgID, userID string) (app.HeaderView, error) {
+	var h app.HeaderView
+	var role string
+	var tz *string
+	err := tenant.WithTx(ctx, p.pool, orgID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select u.name, u.role, o.name, o.timezone
+			from users u join organizations o on o.id = u.organization_id
+			where u.id = $1 and u.organization_id = $2`, userID, orgID).
+			Scan(&h.UserName, &role, &h.OrganizationName, &tz)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return app.HeaderView{}, app.ErrNotFound
+	}
+	if err != nil {
+		return app.HeaderView{}, fmt.Errorf("users: header: %w", err)
+	}
+	h.Role = domain.Role(role)
+	if tz != nil {
+		h.TimeZone = *tz
+	}
+	return h, nil
+}
+
 // Disable marks an account disabled and revokes its sessions in the same transaction, so an open
 // access token stops working at once instead of at its expiry (review L-1).
 func (p *Postgres) Disable(ctx context.Context, email string) error {
