@@ -23,7 +23,7 @@ export const colors = {
 
 export type ColorName = keyof typeof colors;
 
-/** Metin / zemin çiftleri: hepsi en az 4.5:1 olmalı (WCAG AA, spec 0002 erişilebilirlik). */
+/** Metin / zemin çiftleri: hepsi en az 4.5:1 olmalı (WCAG AA, spec 0002 ve 0004 erişilebilirlik). */
 export const textPairs: ReadonlyArray<readonly [ColorName, ColorName]> = [
   ["text", "card"],
   ["text", "page"],
@@ -36,6 +36,9 @@ export const textPairs: ReadonlyArray<readonly [ColorName, ColorName]> = [
   ["noticeText", "noticeBg"],
   ["onDisabled", "disabledBg"],
   ["text", "fieldDisabled"],
+  // Karne (spec 0004): yan menü ve ikincil düğme
+  ["onAccent", "brand"],
+  ["accent", "card"],
 ];
 
 export function applyTheme(root: HTMLElement): void {

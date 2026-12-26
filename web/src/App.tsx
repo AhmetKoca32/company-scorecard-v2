@@ -1,14 +1,27 @@
-import { useEffect, useSyncExternalStore } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import LoginPage from "./LoginPage";
-import { getSession, refreshSession, setSession, signOut, subscribe } from "./auth/session";
+import {
+  dismissNotice,
+  expireSession,
+  getNotice,
+  getSession,
+  refreshSession,
+  retrySignOut,
+  setSession,
+  signOut,
+  subscribe,
+} from "./auth/session";
+import ScorecardPage from "./scorecard/ScorecardPage";
+import { texts } from "./scorecard/labels";
 
 /**
- * Uygulama kabuğu. Açılışta yenileme çerezi ile oturum geri yüklenmeye çalışılır; o sürece
- * kabuk başlığı görünür. Karne ekranı spec 0004 ile gelir; şimdilik yer tutucu.
+ * Uygulama kabuğu. Açılışta yenileme çerezi ile oturum geri yüklenmeye çalışılır; o sürece kabuk
+ * başlığı görünür. "Oturum bitti" ve "çıkış tamamlanamadı" durumlarını kabuk çizer, çünkü ikisinde
+ * de oturum silinmiş ve Karne ekranı kalkmıştır.
  */
 export default function App() {
   const session = useSyncExternalStore(subscribe, getSession);
+  const notice = useSyncExternalStore(subscribe, getNotice);
   const [restoring, setRestoring] = useState(true);
 
   useEffect(() => {
@@ -21,23 +34,65 @@ export default function App() {
     };
   }, []);
 
-  if (restoring && !session) {
+  if (session) return <ScorecardPage onSignOut={() => void signOut()} onExpired={expireSession} />;
+  if (notice === "expired") return <SessionExpired />;
+  if (restoring) {
     return (
       <main>
         <h1>Şirket Karnesi</h1>
       </main>
     );
   }
-  if (!session) return <LoginPage onSuccess={setSession} />;
   return (
-    <main>
-      <h1>Karne</h1>
-      <p>
-        {session.user.organization.name ?? "Kurum"} · {session.user.role}
+    <>
+      {notice === "logout-failed" && <SignOutFailed />}
+      <LoginPage onSuccess={setSession} />
+    </>
+  );
+}
+
+function SessionExpired() {
+  return (
+    <div className="sc-shell sc-center">
+      <main>
+        <div className="sc-card sc-state">
+          <div role="alert">
+            <h1>{texts.expired}</h1>
+            <p>{texts.expiredBody}</p>
+          </div>
+          <button type="button" className="sc-button sc-primary" onClick={dismissNotice}>
+            {texts.toLogin}
+          </button>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function SignOutFailed() {
+  const [attempt, setAttempt] = useState(0);
+  const busy = useRef(false);
+
+  async function retry() {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      await retrySignOut();
+    } finally {
+      busy.current = false;
+      setAttempt((n) => n + 1);
+    }
+  }
+
+  return (
+    <div className="sc-notice">
+      {/* key: yeniden deneme de başarısızsa aynı metin yeniden duyurulur */}
+      <p key={attempt} role="alert">
+        {texts.signOutFailed}
       </p>
-      <button type="button" onClick={() => void signOut()}>
-        Çıkış yap
+      <button type="button" className="sc-button" onClick={() => void retry()}>
+        {texts.retry}
       </button>
-    </main>
+    </div>
   );
 }

@@ -59,31 +59,67 @@ export async function login(email: string, password: string): Promise<LoginResul
   }
 }
 
-/** Yenileme çerezi HttpOnly olduğundan gövde boş gider; başarısızlıkta null döner. */
-export async function refresh(): Promise<Session | null> {
+/** Kullanıcının bir yanıt için en çok beklediği süre (spec 0004). */
+export const REQUEST_TIMEOUT_MS = 10_000;
+
+/** run'ı süreyle sınırlar: süre dolunca signal iptal edilir ve dönen söz reddedilir. */
+export async function withTimeout<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expiry = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error("timeout"));
+    }, ms);
+  });
   try {
-    const res = await fetch("/api/v1/auth/refresh", {
-      method: "POST",
-      headers: json,
-      credentials: "same-origin",
-      body: "{}",
-    });
-    if (res.status !== 200) return null;
-    return toSession((await res.json()) as SessionBody);
-  } catch {
-    return null;
+    return await Promise.race([run(controller.signal), expiry]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-export async function logout(accessToken: string | null): Promise<void> {
+export type RefreshResult =
+  | { kind: "ok"; session: Session }
+  /** Sunucu oturumu tanımıyor (401): yeniden giriş gerekir. */
+  | { kind: "rejected" }
+  /** Yanıt yok ya da sunucu hatası: oturum hâlâ geçerli olabilir. */
+  | { kind: "unreachable" };
+
+/**
+ * Yenileme çerezi HttpOnly olduğundan gövde boş gider. requestId, yenilemeyi tetikleyen isteğin
+ * kimliğidir: ekrandaki destek kodu günlükte yenilemenin hatasını da bulur.
+ */
+export async function refresh(requestId?: string): Promise<RefreshResult> {
   try {
-    await fetch("/api/v1/auth/logout", {
+    const res = await fetch("/api/v1/auth/refresh", {
       method: "POST",
-      headers: accessToken ? { ...json, Authorization: `Bearer ${accessToken}` } : json,
+      headers: requestId ? { ...json, "X-Request-Id": requestId } : json,
       credentials: "same-origin",
       body: "{}",
     });
+    if (res.status === 401) return { kind: "rejected" };
+    if (res.status !== 200) return { kind: "unreachable" };
+    return { kind: "ok", session: toSession((await res.json()) as SessionBody) };
   } catch {
-    // Ağ hatasında yerel oturum yine de silinir.
+    return { kind: "unreachable" };
+  }
+}
+
+/** Sunucu oturumu kapattıysa true; hata, ağ kesintisi ve 10 sn yanıtsızlıkta false. */
+export async function logout(accessToken: string | null): Promise<boolean> {
+  try {
+    const res = await withTimeout(REQUEST_TIMEOUT_MS, (signal) =>
+      fetch("/api/v1/auth/logout", {
+        method: "POST",
+        headers: accessToken ? { ...json, Authorization: `Bearer ${accessToken}` } : json,
+        credentials: "same-origin",
+        body: "{}",
+        signal,
+      }),
+    );
+    return res.status === 204;
+  } catch {
+    return false;
   }
 }

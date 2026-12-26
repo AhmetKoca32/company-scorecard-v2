@@ -10,6 +10,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    css: true, // varsayılan, .css dosyalarını (?raw dahil) boş verir; düzen testi gerçek içeriği okur
     setupFiles: ["./src/setupTests.ts"],
   },
 });
