@@ -16,6 +16,7 @@ import (
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/app"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/clock"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/ratelimit"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/server"
 )
 
 var now = time.Date(2026, 3, 1, 14, 0, 0, 0, time.UTC)
@@ -32,6 +33,8 @@ type stub struct {
 	logoutAcc string
 	logoutRef string
 	profiles  []profileCall
+
+	profileErr error
 }
 
 // profileCall is what the handler passed to Service.Profile.
@@ -44,6 +47,9 @@ func (s *stub) Profile(_ context.Context, actor app.SessionView, id, ip string) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.profiles = append(s.profiles, profileCall{actor, id, ip})
+	if s.profileErr != nil {
+		return app.Profile{}, s.profileErr
+	}
 	if id == "u2" {
 		return app.Profile{ID: "u2", Name: "Ayşe Yılmaz", Role: "sales"}, nil
 	}
@@ -438,6 +444,65 @@ func TestUserProfileNotFoundIsIdenticalForEveryID(t *testing.T) {
 		}
 		if strings.Contains(w.Body.String(), id) && id != "u2x" {
 			t.Fatalf("%q: the answer must not echo the id: %s", id, w.Body.String())
+		}
+	}
+}
+
+type ready struct{}
+
+func (ready) Ping(context.Context) error { return nil }
+
+// The support code a user reads out must lead to the cause, not only to the request line.
+func TestFailuresAreLoggedWithTheRequestID(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	prev := slog.Default()
+	slog.SetDefault(log)
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	svc := &stub{}
+	hd := New(Options{Service: svc, Limiter: ratelimit.New(clock.NewFake(now), 10, time.Minute, 100), Log: log})
+	h := server.New(ready{}, hd.Routes)
+	get := func() (int, string) {
+		logs.Reset()
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/users/user-7f3a", nil)
+		r.Header.Set("Authorization", "Bearer ACCESS-SECRET")
+		r.Header.Set("X-Request-Id", "req-0a1b2c3d")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code, logs.String()
+	}
+	line := func(out, msg string) string {
+		for l := range strings.SplitSeq(out, "\n") {
+			if strings.Contains(l, `msg="`+msg+`"`) {
+				return l
+			}
+		}
+		t.Fatalf("no %q line in: %s", msg, out)
+		return ""
+	}
+	for _, c := range []struct {
+		msg    string
+		status int
+		set    func()
+		want   []string
+	}{
+		{"session lookup failed", 503, func() { svc.authErr = errors.New("store-down") }, []string{"err=store-down"}},
+		{"request failed", 500, func() { svc.authErr, svc.profileErr = nil, errors.New("query-down") }, []string{"err=query-down", "tenant_id=o1"}},
+	} {
+		c.set()
+		status, out := get()
+		if status != c.status {
+			t.Fatalf("%s: status %d, want %d", c.msg, status, c.status)
+		}
+		l := line(out, c.msg)
+		for _, want := range append(c.want, "request_id=req-0a1b2c3d", `route="GET /api/v1/users/{id}"`) {
+			if !strings.Contains(l, want) {
+				t.Errorf("%s: the line must carry %s: %s", c.msg, want, l)
+			}
+		}
+		if strings.Contains(out, "user-7f3a") || strings.Contains(out, "ACCESS-SECRET") {
+			t.Errorf("%s: the raw path or the token reached the log: %s", c.msg, out)
 		}
 	}
 }

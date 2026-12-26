@@ -14,6 +14,7 @@ import (
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/app"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/clock"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/problem"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/server"
 )
 
 // Service is the part of app.Service the handlers call.
@@ -125,7 +126,12 @@ func (h *Handler) clearRefreshCookie(w http.ResponseWriter) {
 }
 
 func (h *Handler) internalError(w http.ResponseWriter, r *http.Request, err error) {
-	h.Log.ErrorContext(r.Context(), "request failed", "path", r.URL.Path, "err", err)
+	// The matched route, never the raw path: a path may carry a user id (docs/security.md).
+	attrs := []any{"request_id", server.RequestID(r.Context()), "route", r.Pattern, "err", err}
+	if v, ok := SessionFrom(r.Context()); ok {
+		attrs = append(attrs, "tenant_id", v.OrganizationID)
+	}
+	h.Log.ErrorContext(r.Context(), "request failed", attrs...)
 	problem.Write(w, http.StatusInternalServerError, "internal", "Internal error", "", 0)
 }
 

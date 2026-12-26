@@ -4,6 +4,7 @@ package idhttp
 
 import (
 	"context"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/app"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/problem"
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/server"
 )
 
 // ClientIP returns the address rate limiting and the event log use for a request. The peer's
@@ -85,7 +87,8 @@ func bearer(r *http.Request) string {
 }
 
 // RequireAuth lets a request through only with a valid access token. A missing, malformed,
-// tampered, expired or revoked token is 401; a failing session store is 503, never a pass.
+// tampered, expired or revoked token is 401; a failing session store is 503, never a pass, and its
+// cause is logged with the request id (the support code the user sees).
 func RequireAuth(a Authenticator, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -97,6 +100,7 @@ func RequireAuth(a Authenticator, next http.Handler) http.Handler {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="api"`)
 			problem.Write(w, http.StatusUnauthorized, "unauthorized", "Unauthorized", "Authentication is required.", 0)
 		default:
+			slog.ErrorContext(r.Context(), "session lookup failed", "request_id", server.RequestID(r.Context()), "route", r.Pattern, "err", err)
 			problem.Write(w, http.StatusServiceUnavailable, "unavailable", "Service unavailable", "", 0)
 		}
 	})
