@@ -21,6 +21,8 @@ type roleFacts struct {
 	ownsUsers   bool // the role is, or is a member of, the owner of public.users
 	rlsEnabled  bool
 	hasPolicy   bool
+	orgRLS      bool // row-level security is on for public.organizations
+	orgPolicy   bool // public.organizations has a policy
 }
 
 // 'MEMBER' (not 'USAGE') counts a NOINHERIT membership too: such a role can still SET ROLE to the
@@ -32,11 +34,14 @@ select
   exists (select 1 from pg_roles s where s.rolbypassrls and pg_has_role(current_user, s.oid, 'MEMBER')),
   coalesce((select pg_has_role(current_user, c.relowner, 'MEMBER') from pg_class c where c.oid = to_regclass('public.users')), false),
   coalesce((select c.relrowsecurity from pg_class c where c.oid = to_regclass('public.users')), false),
-  exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.users'))`
+  exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.users')),
+  coalesce((select c.relrowsecurity from pg_class c where c.oid = to_regclass('public.organizations')), false),
+  exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.organizations'))`
 
 func readFacts(ctx context.Context, q Querier) (roleFacts, error) {
 	var f roleFacts
-	err := q.QueryRow(ctx, roleFactsSQL).Scan(&f.tableExists, &f.isSuper, &f.bypassesRLS, &f.ownsUsers, &f.rlsEnabled, &f.hasPolicy)
+	err := q.QueryRow(ctx, roleFactsSQL).Scan(&f.tableExists, &f.isSuper, &f.bypassesRLS, &f.ownsUsers, &f.rlsEnabled, &f.hasPolicy,
+		&f.orgRLS, &f.orgPolicy)
 	if err != nil {
 		return roleFacts{}, fmt.Errorf("db: read role facts: %w", err)
 	}
@@ -44,8 +49,8 @@ func readFacts(ctx context.Context, q Querier) (roleFacts, error) {
 }
 
 // CheckRuntimeRole refuses a connection whose role could step around row-level security: a superuser,
-// a role with BYPASSRLS, the owner of the users table, or a member of any of those; or a users table
-// that has row-level security off or no policy. The api checks its pool with it before it listens
+// a role with BYPASSRLS, the owner of the users table, or a member of any of those; or a users or
+// organizations table that has row-level security off or no policy. The api checks its pool with it before it listens
 // (docs/decisions/0004): a misconfigured URL must stop the service, not silently turn isolation off.
 func CheckRuntimeRole(ctx context.Context, q Querier) error {
 	f, err := readFacts(ctx, q)
@@ -65,6 +70,10 @@ func CheckRuntimeRole(ctx context.Context, q Querier) error {
 		return errors.New("db: row-level security is off on users")
 	case !f.hasPolicy:
 		return errors.New("db: users has no row-level security policy")
+	case !f.orgRLS:
+		return errors.New("db: row-level security is off on organizations")
+	case !f.orgPolicy:
+		return errors.New("db: organizations has no row-level security policy")
 	}
 	return nil
 }

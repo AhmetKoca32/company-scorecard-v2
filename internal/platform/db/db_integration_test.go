@@ -64,7 +64,7 @@ func open(t *testing.T, url string) *db.Pool {
 
 // TestIntegrationRuntimeRoleGuard: the guard passes the runtime role and refuses everything that could
 // step around row-level security: a superuser, the owner, a member of the owner (also a NOINHERIT
-// one, which only SET ROLE reaches), and a users table without row-level security or a policy.
+// one, which only SET ROLE reaches), and a users or organizations table without row-level security or a policy.
 func TestIntegrationRuntimeRoleGuard(t *testing.T) {
 	ctx := t.Context()
 	inst := pg.Start(t)
@@ -100,6 +100,23 @@ func TestIntegrationRuntimeRoleGuard(t *testing.T) {
 	}
 	if err := db.CheckAdminRole(ctx, open(t, runtimeURL)); err == nil || !strings.Contains(err.Error(), "does not own the schema") {
 		t.Errorf("the runtime role must be refused as an admin role, got %v", err)
+	}
+
+	// organizations is guarded too (spec 0004); each state is undone, so the users cases below start whole
+	for _, c := range []struct{ name, breakIt, restore, want string }{
+		{"organizations without row-level security", `alter table organizations disable row level security`,
+			`alter table organizations enable row level security`, "row-level security is off on organizations"},
+		{"organizations without a policy", `drop policy organizations_tenant on organizations`,
+			`create policy organizations_tenant on organizations for select using (id = public.app_tenant_id())`, "organizations has no row-level security policy"},
+	} {
+		if _, err := owner.Exec(ctx, c.breakIt); err != nil {
+			t.Fatal(err)
+		}
+		check(c.name, runtimeURL, c.want)
+		if _, err := owner.Exec(ctx, c.restore); err != nil {
+			t.Fatal(err)
+		}
+		check(c.name+", restored", runtimeURL, "")
 	}
 
 	if _, err := owner.Exec(ctx, `drop policy users_tenant on users`); err != nil {
