@@ -108,7 +108,12 @@ func run() error {
 		TrustedProxies: auth.TrustedProxies, CookieSecure: auth.CookieSecure, Now: clk.Now,
 	})
 
-	srv := server.NewHTTP(cfg.Addr, server.New(pool, identity.Routes))
+	scorecard, err := newScorecard(svc, clk)
+	if err != nil {
+		return err
+	}
+
+	srv := server.NewHTTP(cfg.Addr, server.New(pool, identity.Routes, scorecard.Routes))
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	slog.Info("api listening", "addr", cfg.Addr)
