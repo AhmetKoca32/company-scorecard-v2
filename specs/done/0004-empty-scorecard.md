@@ -1,6 +1,6 @@
 # Spec 0004 — Boş karne ekranı
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0004-plan.md`
 - Self-critique: done
@@ -39,30 +39,30 @@ olarak yapılmayanlar: gerçek rakamlar, hedef girişi, teklif/iş/gider ekranla
 - Kararlar (self-critique): çeyrek kurumun saat diliminde bugünün çeyreği; kullanıcı adı/rol kullanıcı kaydından, şirket adı kurum kaydından; 767/768 px eşiği; 10 sn zaman aşımı. Review triage'ı: "Oturum sona erdi" tetikleyicisi sessiz yenilemenin başarısız olmasıdır; boş toplamlar yalnızca "—"; destek kodu istek kimliği.
 
 ## Acceptance criteria
-- [ ] AC-1 — Giriş yapmış kullanıcı Karne ekranını görür; başlıkta kullanıcının adı, rolü, şirket adı, çeyrek bilgisi ve "Çıkış" bağlantısı bulunur; çeyrek kurumun saat diliminde hesaplanır (31 Aralık 23:30 UTC, `Europe/Istanbul` kurumunda yeni yılın ilk çeyreğidir).
-- [ ] AC-2 — "Çıkış" oturumu sonlandırır ve giriş ekranına döner; çıkış isteği başarısız olursa giriş ekranında "Çıkış tamamlanamadı. Bağlantınızı kontrol edip yeniden deneyin." uyarısı ve "Tekrar dene" gösterilir ve ekran okuyucuya duyurulur.
-- [ ] AC-3 — Dört rolden her birinin kullanıcısı Karne'yi görebilir.
-- [ ] AC-4 — Şirkette veri yokken dört kahraman sayı "—" ve yukarıdaki alt yazılarını gösterir; grafik, geciken tahsilat listesi ve gider dağılımı yukarıdaki boş durum metinlerini gösterir.
-- [ ] AC-5 — Kurum B'de veri varken kurum A'nın kullanıcısı yalnızca kendi şirketinin (boş) karnesini görür; B'nin şirket adı, kullanıcı adları ve hiçbir değeri ekranda ya da yanıtta bulunmaz.
-- [ ] AC-6 — Veri alınırken "Karne yükleniyor…" gösterilir ve ekran okuyucuya duyurulur.
-- [ ] AC-7 — Sunucu hatasında, ağ hatasında ve 10 saniyede yanıt gelmemesinde "Karne yüklenemedi", `req-` ile başlayan 8 haneli destek kodu ve "Tekrar dene" gösterilir ve ekran okuyucuya duyurulur; "Tekrar dene" veriyi yeniden ister.
-- [ ] AC-8 — Oturum bilgisi sessizce yenilenemediğinde "Tekrar giriş yapın" durumu gösterilir ve "Giriş ekranına git" giriş ekranına yönlendirir; yenilenebildiği sürece kullanıcı bu durumu görmez.
-- [ ] AC-9 — Yan menüde yalnızca Karne vardır ve etkindir; henüz yapılmamış ekranlar menüde görünmez.
-- [ ] AC-10 — 767 px ve altında (ör. 390 px) ekran tek sütundadır ve yatay kaydırma gerektirmez; 768 px ve üstünde yan menülü düzen kullanılır.
-- [ ] AC-11 — Tüm etkileşimli öğelere Tab ile erişilir ve etiketlidir; metin kontrastı en az 4.5:1'dir.
+- [x] AC-1 — Giriş yapmış kullanıcı Karne ekranını görür; başlıkta kullanıcının adı, rolü, şirket adı, çeyrek bilgisi ve "Çıkış" bağlantısı bulunur; çeyrek kurumun saat diliminde hesaplanır (31 Aralık 23:30 UTC, `Europe/Istanbul` kurumunda yeni yılın ilk çeyreğidir).
+- [x] AC-2 — "Çıkış" oturumu sonlandırır ve giriş ekranına döner; çıkış isteği başarısız olursa giriş ekranında "Çıkış tamamlanamadı. Bağlantınızı kontrol edip yeniden deneyin." uyarısı ve "Tekrar dene" gösterilir ve ekran okuyucuya duyurulur.
+- [x] AC-3 — Dört rolden her birinin kullanıcısı Karne'yi görebilir.
+- [x] AC-4 — Şirkette veri yokken dört kahraman sayı "—" ve yukarıdaki alt yazılarını gösterir; grafik, geciken tahsilat listesi ve gider dağılımı yukarıdaki boş durum metinlerini gösterir.
+- [x] AC-5 — Kurum B'de veri varken kurum A'nın kullanıcısı yalnızca kendi şirketinin (boş) karnesini görür; B'nin şirket adı, kullanıcı adları ve hiçbir değeri ekranda ya da yanıtta bulunmaz.
+- [x] AC-6 — Veri alınırken "Karne yükleniyor…" gösterilir ve ekran okuyucuya duyurulur.
+- [x] AC-7 — Sunucu hatasında, ağ hatasında ve 10 saniyede yanıt gelmemesinde "Karne yüklenemedi", `req-` ile başlayan 8 haneli destek kodu ve "Tekrar dene" gösterilir ve ekran okuyucuya duyurulur; "Tekrar dene" veriyi yeniden ister.
+- [x] AC-8 — Oturum bilgisi sessizce yenilenemediğinde "Tekrar giriş yapın" durumu gösterilir ve "Giriş ekranına git" giriş ekranına yönlendirir; yenilenebildiği sürece kullanıcı bu durumu görmez.
+- [x] AC-9 — Yan menüde yalnızca Karne vardır ve etkindir; henüz yapılmamış ekranlar menüde görünmez.
+- [x] AC-10 — 767 px ve altında (ör. 390 px) ekran tek sütundadır ve yatay kaydırma gerektirmez; 768 px ve üstünde yan menülü düzen kullanılır.
+- [x] AC-11 — Tüm etkileşimli öğelere Tab ile erişilir ve etiketlidir; metin kontrastı en az 4.5:1'dir.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 3 |
+| Fix rounds | 3 (4 review turu) |
+| Review findings: real / noise / deferred | 9 / 1 / 3 (VERIFY: 0 / 2 / 0) |
+| Regressions introduced | 0 bilinen |
+| Bugs escaped to production | 0 (ship anında; yayında değil) |
