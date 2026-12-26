@@ -39,3 +39,12 @@ düğmeleri kullanacaktır.
 - [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
 - [ ] Criterion ↔ evidence table complete for CB-* **and** PB-* (UI: before/after screenshots, agent-captured, judged at SHIP)
 - [ ] Spec moved to `specs/done/` (immutable there)
+
+## Scorecard (fill at ship — honest numbers make the process improvable)
+| Metric | Value |
+|---|---|
+| Spec revisions | 0 |
+| Fix rounds | 2 (1 review, 2 VERIFY turu) |
+| Review findings: real / noise / deferred | 1 / 0 / 0 (bulguyu yapımcı bildirdi; VERIFY: 2 / 2 / 0) |
+| Regressions introduced | 0 bilinen |
+| Bugs escaped to production | 0 (ship anında; yayında değil) |
