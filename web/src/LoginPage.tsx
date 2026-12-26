@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { login, type Session } from "./api/auth";
+import Brand from "./Brand";
 import "./login.css";
 
 export const texts = {
@@ -82,13 +83,18 @@ export default function LoginPage({ onSuccess }: Props) {
 
   return (
     <div className="login-page">
-      <div className="login-wrap">
-        <div className="login-brand">
-          <div className="login-brand-name">
-            ŞİRKET <span>KARNESİ</span>
-          </div>
-          <div className="login-tagline">Teklif, gelir ve hedef tek bakışta</div>
+      <div className="login-brand">
+        <Brand />
+        <p className="login-tagline">Teklif, gelir ve hedef tek bakışta</p>
+        <div className="login-bars" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+          <i />
+          <i />
         </div>
+      </div>
+      <main className="login-wrap">
         <form className="login-card" onSubmit={(e) => void submit(e)} noValidate>
           <h1>{texts.title}</h1>
           {message && (
@@ -129,7 +135,7 @@ export default function LoginPage({ onSuccess }: Props) {
           </button>
         </form>
         <p className="login-note">{texts.note}</p>
-      </div>
+      </main>
     </div>
   );
 }

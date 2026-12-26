@@ -45,7 +45,7 @@ function serve(over: Partial<Record<"refresh" | "scorecard" | "logout" | "login"
 
 const loginHeading = () => screen.findByRole("heading", { name: "Giriş yap" });
 /** Yalnız veri gelince görünür; "Çeyreğin durumu" yüklenirken de vardır. */
-const cardHeading = () => screen.findByText("AÇIK TEKLİF HATTI");
+const cardHeading = () => screen.findByText("Açık teklif hattı");
 
 async function signIn(user: ReturnType<typeof userEvent.setup>) {
   await loginHeading();

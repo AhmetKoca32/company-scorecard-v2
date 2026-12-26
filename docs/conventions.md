@@ -42,6 +42,13 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 - **Silme:** teklif sürümleri, EventLog ve hedef tarihçesi asla güncellenmez/silinmez; diğer kayıtlarda iş kuralı gerektirmedikçe yumuşak silme yok.
 - **Şema:** yalnızca migration dosyalarıyla; elle şema değişikliği yok.
 
+## Web look
+- Bütün ekranlar tek ortak maketi izler ("Şirket Karnesi: Ekranlar", bağlantısı spec'in `Design:` satırında); yeni ekran ayrı makete değil ona eklenir.
+- Renk yalnız `web/src/theme.ts`'te tanımlanır, CSS onu değişkenle kullanır (gölge hariç); yeni metin/zemin çifti `textPairs`'e yazılır (en az 4.5:1).
+- Logo ve ürün adı `web/src/Brand.tsx`'ten, yazı tipi `web/src/base.css`'ten gelir; başka sunucudan yazı tipi, stil ya da betik yüklenmez.
+- Başlık ve etiketler normal yazımladır, büyük harf değil.
+- Hanken Grotesk dosyalarında "₺" (U+20BA) yoktur: işaret cihazın yazı tipinden çizilir. "→" ayrı dosyadadır (`extra`).
+
 ## Known traps
 - Eski döngü değişkeni semantiği — `go.mod` en az `go 1.24` — bootstrap
 - `time.Now()` doğrudan çağrısı — `Clock` arayüzü; gecikme/dönem/token süresi testleri deterministik olur — bootstrap

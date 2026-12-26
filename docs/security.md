@@ -44,7 +44,8 @@
 
 ## Dependencies
 - Önce Go standart kütüphanesi. Her yeni üçüncü taraf paket plan adımında gerekçeyle önerilir ve insan onayıyla eklenir.
-- Kontrol: lisans (yalnızca MIT / BSD / Apache-2.0), bakım durumu, bilinen güvenlik açığı. `govulncheck` ve `npm audit --audit-level=high` check'tedir.
+- Kontrol: lisans (yalnızca MIT / BSD / Apache-2.0; istisna aşağıda), bakım durumu, bilinen güvenlik açığı. `govulncheck` ve `npm audit --audit-level=high` check'tedir.
+- Yalnız yazı tipi dosyalarında SIL OFL-1.1 de geçerlidir; her yeni yazı tipi yine insan onayıyla eklenir, lisans metni derlemeye girer (`web/public/fonts/`).
 - Sürümler kilitlidir (`go.sum`, `package-lock.json`); kilit dosyası değişmeden bağımlılık eklenmez.
 
 ## Review lens

@@ -45,6 +45,33 @@ describe("düzen kuralları", () => {
     expect(rule(wide, ".sc-nav")).toContain("flex-direction: column");
   });
 
+  it("768 px ve üstünde kullanıcı bilgisi sol sütunun dibinde, içerik sağ sütundadır; durum ekranı bu ızgaraya girmez", () => {
+    expect(rule(wide, ".sc-body")).toContain("display: contents");
+    expect(rule(wide, ".sc-nav")).toContain("grid-area: 1 / 1");
+    expect(rule(wide, ".sc-bar")).toContain("grid-area: 2 / 1");
+    expect(rule(wide, ".sc-bar")).toContain("align-self: end");
+    expect(rule(wide, ".sc-out")).toContain("position: static");
+    expect(rule(wide, ".sc-shell:not(.sc-center) main")).toContain("grid-area: 1 / 2 / -1 / 3");
+    expect(rule(wide, ".sc-shell:not(.sc-center)")).toContain("var(--c-side) 220px");
+    expect(rule(wide, ".sc-shell")).toBe("");
+  });
+
+  it("dönem satırı bandın üstündedir; başlık bölgesi konumlu değildir", () => {
+    expect(rule(wide, ".sc-title")).toMatch(/position: absolute;\s*z-index: 1/);
+    for (const block of [base, wide]) expect(rule(block, ".sc-bar")).not.toMatch(/position:|transform:|z-index:/);
+  });
+
+  it("telefonda Çıkış en üsttedir", () => {
+    expect(rule(base, ".sc-out")).toMatch(/position: absolute;\s*top: 10px/);
+  });
+
+  it("koyu zemindeki öğelerin odak çizgisi açık renktir ve hiçbir eşikte değişmez", () => {
+    for (const s of [".sc-nav a:focus-visible", ".sc-out button:focus-visible"]) {
+      expect(rule(base, s)).toContain("outline: 3px solid var(--c-on-dark)");
+      expect(rule(wide, s)).toBe("");
+    }
+  });
+
   it("768 px ve üstünde grafik ve listeler yan yanadır (2:1), dar kalınca alt alta iner", () => {
     expect(rule(wide, ".sc-split")).toContain("flex-wrap: wrap");
     expect(rule(wide, ".sc-chart")).toContain("flex: 2 1 440px");

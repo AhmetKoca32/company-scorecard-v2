@@ -1,54 +1,63 @@
-/** Tasarımdaki (mockup 1797760678-5d44) renkler. CSS değişkenleri olarak uygulanır; kontrast testi aynı değerleri sınar. */
+/**
+ * Ortak maketteki ("Şirket Karnesi: Ekranlar", sürüm 1798321005-1e32) renkler; bütün ekranlar bunları kullanır.
+ * CSS değişkenleri olarak uygulanır; kontrast testi aynı değerleri sınar.
+ */
 export const colors = {
-  page: "#f1f5f9",
+  page: "#f3f7f5",
   card: "#ffffff",
-  cardBorder: "#e2e8f0",
-  text: "#0f172a",
-  textMuted: "#475569",
-  brand: "#0f1a2e",
-  brandAccent: "#60a5fa",
-  brandLabel: "#93c5fd",
-  brandText: "#cbd5e1",
-  brandMuted: "#94a3b8",
-  navActive: "#2563eb",
-  accent: "#1d4ed8",
+  cardBorder: "#dfe8e5",
+  text: "#0c2b2a",
+  textMuted: "#48605d",
+  // Koyu zeminler: yan menü ve üst bant
+  side: "#0c2b2a",
+  sideLine: "#1f4a47",
+  sideText: "#c4dbd4",
+  navActive: "#1b4a46",
+  band: "#123a38",
+  bandLine: "#2f5f5a",
+  bandText: "#b9d6cd",
+  onDark: "#ffffff",
+  mint: "#8fe0c0",
+  // Süs çubukları
+  barFaint: "#245a54",
+  barSoft: "#2f6d63",
+  bar: "#4f9c86",
+  ghost: "#e4f2ec",
+  accent: "#146552",
   onAccent: "#ffffff",
-  fieldBorder: "#94a3b8",
-  fieldBorderError: "#dc2626",
-  fieldDisabled: "#f1f5f9",
-  errorBg: "#fef2f2",
-  errorBorder: "#fca5a5",
-  errorText: "#991b1b",
-  noticeBg: "#fffbeb",
-  noticeBorder: "#fcd34d",
-  noticeText: "#92400e",
-  disabledBg: "#cbd5e1",
-  onDisabled: "#334155",
+  fieldBorder: "#7b948e",
+  fieldBorderError: "#b3261e",
+  fieldDisabled: "#f3f7f5",
+  errorBg: "#fdf0ee",
+  errorBorder: "#eba79f",
+  errorText: "#8f1d16",
+  noticeBg: "#fdf4e0",
+  noticeBorder: "#e3bd6e",
+  noticeText: "#6b4300",
+  disabledBg: "#cbd8d4",
+  onDisabled: "#334b48",
 } as const;
 
 export type ColorName = keyof typeof colors;
 
-/** Metin / zemin çiftleri: hepsi en az 4.5:1 olmalı (WCAG AA, spec 0002 ve 0004 erişilebilirlik). */
+/** Ekranlarda kullanılan bütün metin / zemin çiftleri: hepsi en az 4.5:1 olmalı (WCAG AA). */
 export const textPairs: ReadonlyArray<readonly [ColorName, ColorName]> = [
-  ["text", "card"],
   ["text", "page"],
-  ["textMuted", "page"],
-  ["textMuted", "card"],
-  ["brand", "page"],
-  ["accent", "page"],
+  ["text", "card"],
+  ["textMuted", "card"], // yer tutucu metin dahil
+  ["text", "fieldDisabled"],
+  ["textMuted", "fieldDisabled"],
+  ["accent", "card"],
   ["onAccent", "accent"],
+  ["onDisabled", "disabledBg"],
   ["errorText", "errorBg"],
   ["noticeText", "noticeBg"],
-  ["onDisabled", "disabledBg"],
-  ["text", "fieldDisabled"],
-  // Karne (spec 0004): yan menü, koyu kart ve ikincil düğme
-  ["onAccent", "brand"],
-  ["brandAccent", "brand"],
-  ["brandLabel", "brand"],
-  ["brandText", "brand"],
-  ["brandMuted", "brand"],
-  ["onAccent", "navActive"],
-  ["accent", "card"],
+  ["onDark", "side"],
+  ["sideText", "side"],
+  ["mint", "side"],
+  ["onDark", "navActive"],
+  ["onDark", "band"],
+  ["bandText", "band"],
 ];
 
 export function applyTheme(root: HTMLElement): void {

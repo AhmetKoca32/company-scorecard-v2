@@ -37,7 +37,7 @@ describe("uygulama: giriş akışı", () => {
     await user.type(screen.getByLabelText("E-posta"), "ad@sirketiniz.com");
     await user.type(screen.getByLabelText("Parola"), "parola-123456");
     await user.click(screen.getByRole("button", { name: "Giriş yap" }));
-    await screen.findByText("AÇIK TEKLİF HATTI"); // veri geldi; başlık yüklenirken de vardır
+    await screen.findByText("Açık teklif hattı"); // veri geldi; başlık yüklenirken de vardır
     expect(screen.getByRole("heading", { name: "Çeyreğin durumu" })).toBeInTheDocument();
     expect(screen.getByText("Acme")).toBeInTheDocument();
     expect(screen.getByText("Finans")).toBeInTheDocument();
@@ -53,7 +53,7 @@ describe("uygulama: giriş akışı", () => {
         Promise.resolve(new Response(JSON.stringify(url.endsWith("/scorecard") ? scorecard : body), { status: 200 })),
       ));
     render(<App />);
-    await screen.findByText("AÇIK TEKLİF HATTI"); // veri geldi; başlık yüklenirken de vardır
+    await screen.findByText("Açık teklif hattı"); // veri geldi; başlık yüklenirken de vardır
     expect(screen.getByRole("heading", { name: "Çeyreğin durumu" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Giriş yap" })).not.toBeInTheDocument();
   });

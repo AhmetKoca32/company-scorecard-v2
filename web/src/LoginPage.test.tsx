@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import LoginPage from "./LoginPage";
 
@@ -31,6 +31,14 @@ describe("giriş ekranı", () => {
     expect(screen.getByRole("button", { name: "Giriş yap" })).toBeEnabled();
     expect(screen.getByText("Hesabınız yok mu? Şirket yöneticinizden hesap açmasını isteyin.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("marka alanında logo, ürün adı ve slogan vardır; süsler okunmaz", () => {
+    render(<LoginPage onSuccess={vi.fn()} />);
+    expect(screen.getByText("Şirket Karnesi").parentElement?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("Teklif, gelir ve hedef tek bakışta")).toBeInTheDocument();
+    expect(document.querySelector(".login-bars")).toHaveAttribute("aria-hidden", "true");
+    expect(within(screen.getByRole("main")).getByRole("heading", { level: 1, name: "Giriş yap" })).toBeInTheDocument();
   });
 
   it("başarılı girişte oturumu iletir; istek JSON gövdeli ve çerezlidir", async () => {

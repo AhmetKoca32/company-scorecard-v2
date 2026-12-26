@@ -1,4 +1,4 @@
-/** Karne ekranının metinleri (spec 0004, "Metinler (birebir)"). */
+/** Karne ekranının metinleri (spec 0004, "Metinler (birebir)"; başlıkların yazımı spec 0006, CB-3). */
 export const texts = {
   menu: "Ana menü",
   scorecard: "Karne",
@@ -6,10 +6,10 @@ export const texts = {
   heading: "Çeyreğin durumu",
   subheading: "Henüz veri yok · tüm tutarlar KDV hariç",
   noValue: "—",
-  chart: "AYLIK HEDEF VS GERÇEKLEŞME — SON 6 AY",
+  chart: "Aylık hedef vs gerçekleşme — son 6 ay",
   chartEmpty: "Henüz hedef ya da tahsilat yok",
   chartHint: "Hedefler ve tahsilatlar girildikçe grafik burada görünecek.",
-  overdue: "GECİKEN TAHSİLATLAR",
+  overdue: "Geciken tahsilatlar",
   overdueEmpty: "Geciken tahsilat yok.",
   expensesEmpty: "Bu ay gider girilmemiş.",
   loading: "Karne yükleniyor…",
@@ -28,17 +28,16 @@ export const title = (year: number, quarter: number) => `Karne — ${year} Q${qu
 /** Dört kahraman sayı: başlık ve veri yokken alt yazı. */
 export const heroes = (quarter: number) =>
   [
-    { label: `Q${quarter} HEDEF → GERÇEKLEŞEN`, empty: "Hedef girilmedi" },
-    { label: "AÇIK TEKLİF HATTI", empty: "Açık teklif yok" },
-    { label: "BU AY GELİR − GİDER", empty: "Gelir ya da gider kaydı yok" },
-    { label: "GECİKEN TAHSİLAT", empty: "Geciken tahsilat yok" },
+    { label: `Q${quarter} hedef → gerçekleşen`, empty: "Hedef girilmedi" },
+    { label: "Açık teklif hattı", empty: "Açık teklif yok" },
+    { label: "Bu ay gelir − gider", empty: "Gelir ya da gider kaydı yok" },
+    { label: "Geciken tahsilat", empty: "Geciken tahsilat yok" },
   ] as const;
 
-// Elle yazılı: toUpperCase() Türkçe i/ı ayrımını ortama göre bozabilir.
-const months = ["OCAK", "ŞUBAT", "MART", "NİSAN", "MAYIS", "HAZİRAN", "TEMMUZ", "AĞUSTOS", "EYLÜL", "EKİM", "KASIM", "ARALIK"];
+const months = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 
 /** month: sunucunun verdiği YYYY-MM. */
-export const expenses = (month: string) => `GİDER DAĞILIMI — ${months[Number(month.slice(5)) - 1] ?? month}`;
+export const expenses = (month: string) => `Gider dağılımı — ${months[Number(month.slice(5)) - 1] ?? month}`;
 
 const roles: Readonly<Record<string, string>> = {
   owner: "Sahip",
@@ -46,12 +45,5 @@ const roles: Readonly<Record<string, string>> = {
   finance: "Finans",
   viewer: "Görüntüleyici",
 };
-
-/** Rozet: ilk ve son adın baş harfleri. */
-export function initials(name: string): string {
-  const words = name.trim().split(/\s+/);
-  const picked = words.length > 1 ? [words[0], words.at(-1)] : words;
-  return picked.map((w) => Array.from(w ?? "")[0] ?? "").join("").toLocaleUpperCase("tr");
-}
 
 export const roleLabel = (role: string) => roles[role] ?? role;

@@ -8,109 +8,84 @@
   grid-template-rows: auto 1fr;
   background: var(--c-page);
   color: var(--c-text);
-  font-family: Inter, system-ui, sans-serif;
-  font-size: 14px;
   overflow-wrap: anywhere;
 }
-.sc-nav { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--c-brand); color: var(--c-on-accent); }
-/* Sağdaki boşluk, telefonda aynı satıra yerleşen Çıkış ve rozet içindir (.sc-out). */
-.sc-brand { min-height: 32px; padding: 7px 112px 7px 0; line-height: 18px; font-size: 13px; font-weight: 700; letter-spacing: 1.2px; }
-.sc-brand span { color: var(--c-brand-accent); }
+.sc-nav { display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 12px; background: var(--c-side); }
+/* Sağdaki boşluk, telefonda aynı satıra yerleşen Çıkış içindir (.sc-out). */
+.sc-brand { min-height: 44px; padding-right: 64px; display: flex; align-items: center; }
 .sc-nav a {
-  min-height: 44px;
+  min-height: 46px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  color: var(--c-on-accent);
+  gap: 12px;
+  padding: 0 12px;
+  border-radius: 7px;
+  color: var(--c-on-dark);
   background: var(--c-nav-active);
+  box-shadow: inset 3px 0 0 var(--c-mint);
   font-weight: 600;
   text-decoration: none;
 }
 .sc-body { min-width: 0; display: flex; flex-direction: column; }
-.sc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 16px 16px 0; font-size: 13px; color: var(--c-text-muted); }
-.sc-title:has(+ .sc-org)::after { content: " ·"; }
-.sc-user { flex-basis: 100%; }
-.sc-out { position: absolute; top: 8px; right: 16px; display: flex; flex-direction: row-reverse; align-items: center; gap: 10px; }
-.sc-out button {
-  min-height: 44px;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  color: var(--c-brand-label);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.sc-avatar {
-  width: 2rem;
-  height: 2rem;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--c-accent);
-  color: var(--c-on-accent);
-  font-size: 12px;
-  font-weight: 700;
-}
-.sc-shell main { flex: 1; padding: 12px 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
+.sc-bar { display: flex; flex-wrap: wrap; gap: 0 4px; padding: 18px 16px 0; background: var(--c-band); font-size: 14px; color: var(--c-band-text); }
+/* Telefonda şirket ve kişi üstte, dönem satırı "Çeyreğin durumu"nun hemen üstündedir. */
+.sc-title { order: 1; flex-basis: 100%; padding-top: 12px; font-size: 15px; }
+.sc-org::after { content: " ·"; }
+.sc-role::before { content: "("; }
+.sc-role::after { content: ")"; }
+.sc-out { position: absolute; top: 10px; right: 8px; }
+.sc-out button { min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--c-mint); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+.sc-shell main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .sc-shell main:focus { outline: none; }
-.sc-shell h1 { margin: 0; font-size: 20px; }
-.sc-shell h2, .sc-label { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.8px; color: var(--c-text-muted); }
+/* Koyu bant; ardından gelen kartlar bandın alt kenarının üstüne biner. */
+.sc-band { min-height: 72px; padding: 2px 16px 60px; background: var(--c-band); color: var(--c-on-dark); }
+.sc-band h1 { font-size: 24px; }
+.sc-band .sc-label, .sc-band .sc-sub { color: var(--c-band-text); }
+.sc-shell h1 { margin: 0; line-height: 1.25; }
+.sc-shell h2, .sc-label { margin: 0; font-size: 15px; font-weight: 600; color: var(--c-text-muted); }
 .sc-shell p { margin: 0; }
-.sc-shell h1 + .sc-sub { margin-top: 4px; }
-.sc-sub { color: var(--c-text-muted); font-size: 13px; }
-.sc-strong { font-weight: 600; color: var(--c-text); }
-.sc-card { background: var(--c-card); border: 1px solid var(--c-card-border); border-radius: 12px; padding: 16px; min-width: 0; }
-.sc-card h2 { margin-bottom: 10px; }
+.sc-shell h1 + .sc-sub { margin-top: 2px; }
+.sc-sub { color: var(--c-text-muted); }
+.sc-strong { font-size: 19px; font-weight: 700; }
+.sc-card { min-width: 0; padding: 20px 22px; border-radius: 10px; background: var(--c-card); box-shadow: 0 10px 30px rgba(12, 43, 42, 0.12); }
+.sc-card h2 { margin-bottom: 12px; }
 .sc-heroes, .sc-pair, .sc-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 0; padding: 0; list-style: none; }
-.sc-value { margin: 8px 0 4px; font-size: 26px; font-weight: 700; }
-.sc-heroes .sc-sub { font-size: 12px; }
-.sc-heroes li:first-child { background: var(--c-brand); border-color: var(--c-brand); color: var(--c-on-accent); }
-.sc-heroes li:first-child .sc-label { color: var(--c-brand-label); }
-.sc-heroes li:first-child .sc-sub { color: var(--c-brand-text); }
-.sc-chart { display: flex; flex-direction: column; }
-.sc-empty {
-  flex: 1;
-  display: grid;
-  gap: 4px;
-  align-content: center;
-  justify-items: center;
-  padding: 28px 16px;
-  border: 1px dashed var(--c-field-border);
-  border-radius: 8px;
-  text-align: center;
-  font-size: 13px;
-  color: var(--c-text-muted);
-}
-.sc-empty p { max-width: 320px; }
-.sc-empty .sc-strong { font-size: 14px; }
-.sc-state { max-width: 380px; padding: 24px; display: grid; gap: 14px; }
+.sc-heroes { margin-top: 18px; gap: 12px; }
+.sc-value { font-size: 48px; line-height: 1.15; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Telefonda son üç sayı satırdır: başlık ve alt yazı solda, değer sağda. */
+.sc-heroes li + li { position: relative; padding: 12px 100px 12px 0; border-top: 1px solid var(--c-band-line); }
+.sc-heroes li + li .sc-value { position: absolute; top: 50%; right: 0; font-size: 26px; transform: translateY(-50%); }
+.sc-heroes li + li .sc-sub { font-size: 15px; }
+.sc-band + .sc-split, .sc-band + .sc-state { margin: -40px 16px 24px; }
+.sc-empty { max-width: 46ch; padding-top: 6px; display: grid; gap: 4px; }
+.sc-ghost { height: 90px; margin-top: 20px; padding: 0 10px; display: flex; align-items: flex-end; gap: 10px; border-bottom: 1px solid var(--c-field-border); }
+.sc-ghost i { flex: 1; height: 62%; border-radius: 4px 4px 0 0; background: var(--c-ghost); }
+.sc-state { max-width: 420px; padding: 26px; display: grid; gap: 14px; }
+.sc-state h1 { font-size: 22px; }
 .sc-state [role="alert"] { display: grid; gap: 14px; }
 .sc-code { font-family: ui-monospace, Menlo, monospace; }
 /* Yalnız ekran okuyucuya; görünen metin kartın içindedir. */
 .sc-announce { position: absolute; clip-path: inset(50%); pointer-events: none; }
 .sc-skeleton { display: flex; flex-wrap: wrap; gap: 10px; }
-.sc-skeleton i { flex: 1 1 40%; height: 72px; border-radius: 10px; background: var(--c-card-border); }
+.sc-skeleton i { flex: 1 1 40%; height: 72px; border-radius: 8px; background: var(--c-card-border); }
 .sc-skeleton i:last-child { flex-basis: 100%; height: 120px; }
 .sc-button {
-  min-height: 44px;
-  padding: 0 16px;
+  min-height: 46px;
+  padding: 0 18px;
   border: 1px solid var(--c-field-border);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--c-card);
   color: var(--c-accent);
   font: inherit;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
 }
 .sc-primary { border-color: var(--c-accent); background: var(--c-accent); color: var(--c-on-accent); }
 .sc-button:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; }
-.sc-nav a:focus-visible, .sc-out button:focus-visible { outline: 3px solid var(--c-on-accent); outline-offset: 2px; }
+.sc-nav a:focus-visible, .sc-out button:focus-visible { outline: 3px solid var(--c-on-dark); outline-offset: 2px; }
+.sc-out button:focus-visible { outline-offset: -3px; } /* çizgi, hemen üstteki şirket adına binmesin */
 .sc-center { grid-template-rows: 1fr; place-items: center; }
-.sc-center main { width: 100%; max-width: 412px; }
+.sc-center main { width: 100%; max-width: 452px; padding: 16px; }
 .sc-notice {
   display: flex;
   flex-wrap: wrap;
@@ -121,33 +96,47 @@
   background: var(--c-notice-bg);
   border-bottom: 1px solid var(--c-notice-border);
   color: var(--c-notice-text);
-  font-family: Inter, system-ui, sans-serif;
-  font-size: 14px;
 }
 .sc-notice p { margin: 0; }
 
 @media (min-width: 768px) {
-  .sc-shell:not(.sc-center) { grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: 1fr; }
-  .sc-nav { flex-direction: column; gap: 18px; padding: 16px 10px; }
-  .sc-brand { padding: 7px 10px; font-size: 14px; letter-spacing: 1.5px; }
-  .sc-nav a { min-height: 0; }
-  .sc-bar { min-height: 56px; gap: 4px 10px; padding: 6px 24px; background: var(--c-card); border-bottom: 1px solid var(--c-card-border); }
-  .sc-title { margin-right: auto; font-size: 14px; font-weight: 600; color: var(--c-text); }
-  /* Şirket adı başlık bölgesinin parçasıdır (AC-1); tasarımda yan menünün altında görünür. */
-  .sc-org { position: absolute; left: 0; bottom: 0; width: 220px; padding: 16px 20px; font-size: 12px; line-height: 1.5; color: var(--c-brand-muted); }
-  .sc-title:has(+ .sc-org)::after { content: none; }
-  .sc-user { flex-basis: auto; }
-  .sc-out { position: static; flex-direction: row; }
-  .sc-out button { color: var(--c-accent); }
-  .sc-out button:focus-visible { outline-color: var(--c-accent); }
-  .sc-shell:not(.sc-center) main { padding: 24px; gap: 20px; grid-template-rows: auto auto 1fr; align-content: stretch; align-items: start; }
-  /* Dört sayı 800 px ve üstü içerikte tek sırada, altında 2×2 (3+1 hiç olmaz). */
-  .sc-heroes {
-    grid-template-columns: repeat(auto-fit, minmax(max((100% - 48px) / 4, min((100% - 16px) / 2, (800px - 100%) * 999)), 1fr));
-    gap: 16px;
+  /*
+   * Sol sütun: menü (1. satır) ve kullanıcı bilgisi (2. satırın dibi, normal akışta). Sağ sütun: içerik.
+   * .sc-body düzende kaybolur; header ve main doğrudan bu ızgaraya yerleşir.
+   */
+  .sc-shell:not(.sc-center) {
+    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    background: linear-gradient(to right, var(--c-side) 220px, var(--c-page) 220px);
   }
+  .sc-body { display: contents; }
+  .sc-nav { flex-direction: column; grid-area: 1 / 1; padding: 22px 14px; }
+  .sc-brand { min-height: 0; padding: 0 10px 18px; }
+  .sc-bar { grid-area: 2 / 1; align-self: end; flex-direction: column; flex-wrap: nowrap; margin: 0 14px; padding: 16px 10px 18px; border-top: 1px solid var(--c-side-line); background: none; color: var(--c-side-text); }
+  /* Dönem satırı başlık bölgesinin parçasıdır; sağdaki bandın üstünde durur. header konumlu olmamalıdır. */
+  .sc-title { position: absolute; z-index: 1; top: 24px; left: 256px; right: 36px; padding: 0; color: var(--c-band-text); }
+  .sc-org { order: 1; }
+  .sc-org::after, .sc-role::before, .sc-role::after { content: none; }
+  .sc-name, .sc-role { display: block; }
+  .sc-name { font-size: 15px; font-weight: 700; color: var(--c-on-dark); }
+  .sc-out { order: 2; position: static; margin-left: -8px; }
+  .sc-out button { font-size: 14px; }
+  .sc-shell:not(.sc-center) main { grid-area: 1 / 2 / -1 / 3; }
+  .sc-band { min-height: 150px; padding: 48px 36px 76px; }
+  .sc-band h1 { font-size: 28px; }
+  /*
+   * Dört sayı 800 px ve üstü içerikte tek sırada (biri büyük), altında 2×2 (3+1 hiç olmaz). Her sayının solunda
+   * ayırma çizgisi vardır; satır başındakiler clip-path ile kesilir.
+   */
+  .sc-heroes { display: flex; flex-wrap: wrap; gap: 24px 0; margin: 28px 0 0 -23px; clip-path: inset(0 0 0 23px); }
+  .sc-heroes li, .sc-heroes li + li { --row: calc((800px - 100%) * 999); position: static; flex: 1 1 max(22%, min(50%, var(--row))); padding: 0 22px; border-top: 0; border-left: 1px solid var(--c-band-line); }
+  .sc-heroes li:first-child { flex-basis: max(31%, min(50%, var(--row))); }
+  .sc-value { font-size: 62px; }
+  .sc-heroes li + li .sc-value { position: static; margin: 8px 0 2px; font-size: 34px; line-height: 1.2; transform: none; }
+  .sc-band + .sc-split, .sc-band + .sc-state { margin: -44px 36px 36px; }
   /* Grafik ve listeler 2:1; sığmazsa alt alta. */
-  .sc-split { display: flex; flex-wrap: wrap; gap: 16px; align-self: stretch; }
+  .sc-split { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px; }
   .sc-chart { flex: 2 1 440px; }
-  .sc-pair { flex: 1 1 220px; grid-auto-rows: 1fr; gap: 16px; }
+  .sc-pair { flex: 1 1 220px; gap: 20px; }
+  .sc-ghost { height: 170px; gap: 18px; }
 }
