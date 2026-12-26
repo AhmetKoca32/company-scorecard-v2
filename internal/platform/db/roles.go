@@ -25,6 +25,26 @@ type roleFacts struct {
 	orgPolicy   bool // public.organizations has a policy
 }
 
+// guardedTables are the tenant tables added after users and organizations: for each, row-level security
+// is on, a policy exists and the role is not (a member of) its owner. A migration that adds a tenant
+// table adds it here.
+var guardedTables = []string{"customers", "quotes", "quote_revisions", "quote_counters"}
+
+// unguardedSQL names the first table of $1 that would not bind the connected role.
+const unguardedSQL = `
+select coalesce((
+  select case
+    when c.oid is null then t.name || ' does not exist (migrations not applied)'
+    when pg_has_role(current_user, c.relowner, 'MEMBER') then 'the runtime role owns ' || t.name || ' (or is a member of its owner)'
+    when not c.relrowsecurity then 'row-level security is off on ' || t.name
+    else t.name || ' has no row-level security policy'
+  end
+  from unnest($1::text[]) with ordinality as t(name, n)
+  left join pg_class c on c.oid = to_regclass('public.' || t.name)
+  where c.oid is null or pg_has_role(current_user, c.relowner, 'MEMBER') or not c.relrowsecurity
+     or not exists (select 1 from pg_policy p where p.polrelid = c.oid)
+  order by t.n limit 1), '')`
+
 // 'MEMBER' (not 'USAGE') counts a NOINHERIT membership too: such a role can still SET ROLE to the
 // owner and step around row-level security.
 const roleFactsSQL = `
@@ -49,8 +69,8 @@ func readFacts(ctx context.Context, q Querier) (roleFacts, error) {
 }
 
 // CheckRuntimeRole refuses a connection whose role could step around row-level security: a superuser,
-// a role with BYPASSRLS, the owner of the users table, or a member of any of those; or a users or
-// organizations table that has row-level security off or no policy. The api checks its pool with it before it listens
+// a role with BYPASSRLS, the owner of the users table, or a member of any of those; or a users,
+// organizations or guarded table that has row-level security off or no policy. The api checks its pool with it before it listens
 // (docs/decisions/0004): a misconfigured URL must stop the service, not silently turn isolation off.
 func CheckRuntimeRole(ctx context.Context, q Querier) error {
 	f, err := readFacts(ctx, q)
@@ -74,6 +94,13 @@ func CheckRuntimeRole(ctx context.Context, q Querier) error {
 		return errors.New("db: row-level security is off on organizations")
 	case !f.orgPolicy:
 		return errors.New("db: organizations has no row-level security policy")
+	}
+	var unguarded string
+	if err := q.QueryRow(ctx, unguardedSQL, guardedTables).Scan(&unguarded); err != nil {
+		return fmt.Errorf("db: read tenant tables: %w", err)
+	}
+	if unguarded != "" {
+		return errors.New("db: " + unguarded)
 	}
 	return nil
 }

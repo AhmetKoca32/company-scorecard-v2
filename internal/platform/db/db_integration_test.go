@@ -108,6 +108,16 @@ func TestIntegrationRuntimeRoleGuard(t *testing.T) {
 			`alter table organizations enable row level security`, "row-level security is off on organizations"},
 		{"organizations without a policy", `drop policy organizations_tenant on organizations`,
 			`create policy organizations_tenant on organizations for select using (id = public.app_tenant_id())`, "organizations has no row-level security policy"},
+		// the tables of spec 0005
+		{"customers without row-level security", `alter table customers disable row level security`,
+			`alter table customers enable row level security`, "row-level security is off on customers"},
+		{"quotes without a policy", `drop policy quotes_tenant on quotes`,
+			`create policy quotes_tenant on quotes using (organization_id = public.app_tenant_id()) with check (organization_id = public.app_tenant_id())`,
+			"quotes has no row-level security policy"},
+		{"quote_revisions without row-level security", `alter table quote_revisions disable row level security`,
+			`alter table quote_revisions enable row level security`, "row-level security is off on quote_revisions"},
+		{"quote_counters without row-level security", `alter table quote_counters disable row level security`,
+			`alter table quote_counters enable row level security`, "row-level security is off on quote_counters"},
 	} {
 		if _, err := owner.Exec(ctx, c.breakIt); err != nil {
 			t.Fatal(err)
@@ -117,6 +127,15 @@ func TestIntegrationRuntimeRoleGuard(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(c.name+", restored", runtimeURL, "")
+	}
+
+	// a table the runtime role owns does not bind it (only the superuser can hand it over here)
+	super := open(t, inst.RoleURL(t, "scorecard", "scorecard", "scorecard_owned"))
+	for _, c := range []struct{ to, want string }{{"scorecard_app", "owns quote_counters"}, {"scorecard_owner", ""}} {
+		if _, err := super.Exec(ctx, `alter table quote_counters owner to `+c.to); err != nil {
+			t.Fatal(err)
+		}
+		check("quote_counters owned by "+c.to, runtimeURL, c.want)
 	}
 
 	if _, err := owner.Exec(ctx, `drop policy users_tenant on users`); err != nil {

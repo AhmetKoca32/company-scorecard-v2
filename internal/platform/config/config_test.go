@@ -33,6 +33,32 @@ func TestLoadBadPort(t *testing.T) {
 	}
 }
 
+// The address is built from the parsed port, so a spelling Atoi accepts still gives a valid one.
+func TestLoadPortIsNormalized(t *testing.T) {
+	for v, want := range map[string]string{"+80": ":80", "08080": ":8080", "9000": ":9000"} {
+		cfg, err := Load(lookupOf(map[string]string{"DATABASE_URL": "x", "API_PORT": v}))
+		if err != nil || cfg.Addr != want {
+			t.Errorf("API_PORT=%q: got %q, %v, want %q", v, cfg.Addr, err, want)
+		}
+	}
+}
+
+func TestLoadQuoteWriteRate(t *testing.T) {
+	cfg, err := Load(lookupOf(map[string]string{"DATABASE_URL": "x"}))
+	if err != nil || cfg.QuoteWriteRatePerMinute != 30 {
+		t.Fatalf("default: %+v, %v", cfg, err)
+	}
+	cfg, err = Load(lookupOf(map[string]string{"DATABASE_URL": "x", "QUOTE_WRITE_RATE_PER_MINUTE": "5"}))
+	if err != nil || cfg.QuoteWriteRatePerMinute != 5 {
+		t.Fatalf("override: %+v, %v", cfg, err)
+	}
+	for _, v := range []string{"0", "-1", "x"} {
+		if _, err := Load(lookupOf(map[string]string{"DATABASE_URL": "x", "QUOTE_WRITE_RATE_PER_MINUTE": v})); err == nil {
+			t.Errorf("%q must be refused: an allowance of none would stop every entry", v)
+		}
+	}
+}
+
 const goodKey = "0123456789abcdef0123456789abcdef"
 
 func TestLoadAuthDefaults(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/orgtime"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/scorecard/domain"
 )
 
@@ -42,7 +43,7 @@ func (s *Service) Get(ctx context.Context, v Viewer) (Result, error) {
 	if !readers[h.Role] {
 		return Result{}, ErrForbidden
 	}
-	loc, ok := domain.LocationOrDefault(h.TimeZone)
+	loc, ok := orgtime.LocationOrDefault(h.TimeZone)
 	if !ok {
 		s.log.WarnContext(ctx, "organization time zone unusable, default applied", "tenant_id", v.OrganizationID, "timezone", h.TimeZone)
 	}

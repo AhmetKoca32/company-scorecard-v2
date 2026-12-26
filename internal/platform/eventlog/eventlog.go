@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/id"
@@ -42,8 +44,18 @@ func clip(s string, n int) string {
 	return s[:n]
 }
 
-// Append stores e. Over-long fields are cut to the column limits.
-func (w *Writer) Append(ctx context.Context, e Entry) error {
+// Append stores e on its own. Over-long fields are cut to the column limits.
+func (w *Writer) Append(ctx context.Context, e Entry) error { return write(ctx, w.pool, e) }
+
+// AppendTx stores e inside the caller's transaction: the event exists exactly when the change it
+// describes does.
+func AppendTx(ctx context.Context, tx pgx.Tx, e Entry) error { return write(ctx, tx, e) }
+
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func write(ctx context.Context, x execer, e Entry) error {
 	eid, err := id.New(e.OccurredAt)
 	if err != nil {
 		return err
@@ -56,7 +68,7 @@ func (w *Writer) Append(ctx context.Context, e Entry) error {
 	if e.ActorID != "" {
 		actor = e.ActorID
 	}
-	_, err = w.pool.Exec(ctx,
+	_, err = x.Exec(ctx,
 		`insert into event_log (id, occurred_at, tenant_id, actor_id, kind, subject, ip) values ($1, $2, $3, $4, $5, $6, $7)`,
 		eid, e.OccurredAt, tenant, actor, clip(e.Kind, maxKind), clip(e.Subject, maxSubject), clip(e.IP, maxIP))
 	if err != nil {
