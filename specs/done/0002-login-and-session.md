@@ -63,8 +63,10 @@ komutuyla açılır), Google/Microsoft girişi, parola sıfırlama, iki adımlı
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 2 |
+| Fix rounds | 5 (5 review turu) |
+| Review findings: real / noise / deferred | 6 / 2 / 7 (VERIFY: 12 / 4 / 2) |
+| Regressions introduced | kayıt yok |
+| Bugs escaped to production | kayıt yok |
+
+Karne sonradan, 2026-12-26'da `specs/plans/0002-plan.md` triage kayıtlarından dolduruldu; tek seferlik istisna, onaylayan: Ahmet KOCA.

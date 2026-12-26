@@ -58,8 +58,10 @@ Bu spec'te kullanıcıya görünen bir ekran yok. İlişkili mockup (ekranlar 00
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 1 |
+| Fix rounds | 1 (2 review turu) |
+| Review findings: real / noise / deferred | 3 / 4 / 0 (VERIFY: 0 / 3 / 1) |
+| Regressions introduced | kayıt yok |
+| Bugs escaped to production | kayıt yok |
+
+Karne sonradan, 2026-12-26'da `specs/plans/0003-plan.md` triage kayıtlarından dolduruldu; tek seferlik istisna, onaylayan: Ahmet KOCA.
