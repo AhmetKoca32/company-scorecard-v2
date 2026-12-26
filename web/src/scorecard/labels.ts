@@ -15,6 +15,7 @@ export const texts = {
   loading: "Karne yükleniyor…",
   error: "Karne yüklenemedi",
   errorBody: "Bir sorun oluştu. Lütfen tekrar deneyin. Sorun sürerse destek koduyla bize ulaşın.",
+  supportCode: "Destek kodu:",
   retry: "Tekrar dene",
   expired: "Tekrar giriş yapın",
   expiredBody: "Oturumunuzun süresi doldu. Güvenliğiniz için tekrar giriş yapmanız gerekiyor.",
@@ -23,7 +24,6 @@ export const texts = {
 } as const;
 
 export const title = (year: number, quarter: number) => `Karne — ${year} Q${quarter}`;
-export const supportCode = (id: string) => `Destek kodu: ${id}`;
 
 /** Dört kahraman sayı: başlık ve veri yokken alt yazı. */
 export const heroes = (quarter: number) =>

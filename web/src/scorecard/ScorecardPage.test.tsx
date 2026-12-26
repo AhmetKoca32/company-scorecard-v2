@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { setSession } from "../auth/session";
 import ScorecardPage from "./ScorecardPage";
 import { initials } from "./labels";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const card = {
   user: { name: "Ayşe Yılmaz", role: "sales" },
@@ -24,6 +25,8 @@ function show(fetchImpl: typeof fetch) {
   render(<ScorecardPage onSignOut={onSignOut} onExpired={onExpired} />);
   return { onSignOut, onExpired, fetchMock };
 }
+/** Yalnız veri gelince görünen bir metin; "Çeyreğin durumu" yüklenirken de vardır. */
+const loaded = () => screen.findByText("AÇIK TEKLİF HATTI");
 const sentId = (init?: RequestInit) => (init?.headers as Record<string, string>)["X-Request-Id"];
 
 beforeEach(() => setSession({ accessToken: "t", expiresAt: "x", user: { id: "u", role: "sales", organization: { id: "o" } } }));
@@ -68,7 +71,8 @@ describe("Karne ekranı", () => {
 
   it("veri yokken dört kahraman sayı ve üç bölüm birebir boş metinlerini gösterir", async () => {
     show(() => ok());
-    expect(await screen.findByRole("heading", { level: 1, name: "Çeyreğin durumu" })).toBeInTheDocument();
+    await loaded();
+    expect(screen.getByRole("heading", { level: 1, name: "Çeyreğin durumu" })).toBeInTheDocument();
     expect(screen.getByText("Henüz veri yok · tüm tutarlar KDV hariç")).toBeInTheDocument();
     expect(within(screen.getByRole("main")).getAllByRole("listitem").map((li) => Array.from(li.children, (c) => c.textContent))).toEqual([
       ["Q1 HEDEF → GERÇEKLEŞEN", "—", "Hedef girilmedi"],
@@ -95,10 +99,27 @@ describe("Karne ekranı", () => {
     let answer: (r: Response) => void = () => undefined;
     show(() => new Promise((r) => (answer = r)));
     expect(screen.getByRole("status")).toHaveTextContent(/^Karne yükleniyor…$/);
-    expect(screen.queryByText("Çeyreğin durumu")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Çeyreğin durumu" })).toBeInTheDocument();
+    expect(screen.queryByText("AÇIK TEKLİF HATTI")).not.toBeInTheDocument();
     await act(async () => answer(await ok()));
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getByText("Çeyreğin durumu")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.queryByText("Karne yükleniyor…")).not.toBeInTheDocument();
+    expect(screen.getByText("AÇIK TEKLİF HATTI")).toBeInTheDocument();
+  });
+
+  it("duyuru bölgesi metninden önce vardır ve durumlar arasında aynı öğe kalır", async () => {
+    const first = document.createElement("div");
+    first.innerHTML = renderToStaticMarkup(<ScorecardPage onSignOut={vi.fn()} onExpired={vi.fn()} />);
+    expect(within(first).getByRole("status")).toBeEmptyDOMElement();
+
+    const { fetchMock } = show(() => Promise.reject(new TypeError("network")));
+    const region = screen.getByRole("status");
+    const retry = await screen.findByRole("button", { name: "Tekrar dene" });
+    expect(region).toBeEmptyDOMElement();
+    fetchMock.mockImplementation(never);
+    await userEvent.setup().click(retry);
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region).toHaveTextContent(/^Karne yükleniyor…$/);
   });
 
   it.each([
@@ -109,8 +130,8 @@ describe("Karne ekranı", () => {
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByRole("heading", { name: "Karne yüklenemedi" })).toBeInTheDocument();
     expect(alert).toHaveTextContent("Bir sorun oluştu. Lütfen tekrar deneyin. Sorun sürerse destek koduyla bize ulaşın.");
-    const code = within(alert).getByText(/^Destek kodu: req-[0-9a-f]{8}$/).textContent;
-    expect(code).toBe(`Destek kodu: ${sentId(fetchMock.mock.calls[0]?.[1])}`);
+    const code = within(alert).getByText(/^req-[0-9a-f]{8}$/);
+    expect(code.parentElement?.textContent).toBe(`Destek kodu: ${sentId(fetchMock.mock.calls[0]?.[1])}`);
 
     fetchMock.mockImplementation(never);
     await userEvent.setup().click(screen.getByRole("button", { name: "Tekrar dene" }));
@@ -127,14 +148,15 @@ describe("Karne ekranı", () => {
     const retry = await screen.findByRole("button", { name: "Tekrar dene" });
     fetchMock.mockImplementation(() => ok());
     await userEvent.setup().click(retry);
-    expect(await screen.findByText("Çeyreğin durumu")).toBeInTheDocument();
+    expect(await loaded()).toBeInTheDocument();
   });
 
   it("10 saniyede yanıt gelmezse hata gösterir", async () => {
     vi.useFakeTimers();
     show(never);
     await act(() => vi.advanceTimersByTimeAsync(9_999));
-    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Karne yükleniyor…");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(1));
     expect(screen.getByRole("alert")).toHaveTextContent("Karne yüklenemedi");
   });
@@ -150,7 +172,7 @@ describe("Karne ekranı", () => {
     const links = within(screen.getByRole("navigation", { name: "Ana menü" })).getAllByRole("link");
     expect(links.map((l) => l.textContent)).toEqual(["Karne"]);
     expect(links[0]).toHaveAttribute("aria-current", "page");
-    await screen.findByText("Çeyreğin durumu");
+    await loaded();
   });
 
   it("etkileşimli öğelere Tab ile sırayla ulaşılır, hepsi etiketlidir", async () => {

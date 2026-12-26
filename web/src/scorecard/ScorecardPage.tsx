@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { loadScorecard, type Scorecard } from "../api/scorecard";
-import { expenses, heroes, initials, roleLabel, supportCode, texts, title } from "./labels";
+import { expenses, heroes, initials, roleLabel, texts, title } from "./labels";
 import "./scorecard.css";
 
 type State = { kind: "loading" } | { kind: "error"; requestId: string } | { kind: "ok"; scorecard: Scorecard };
@@ -31,6 +31,12 @@ export default function ScorecardPage({ onSignOut, onExpired }: Props) {
       live = false;
     };
   }, [attempt]);
+
+  // Ekran okuyucu ancak önceden var olan bölgedeki değişikliği duyurur: bölge hep durur, metni sonradan yazılır.
+  const live = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (live.current) live.current.textContent = state.kind === "loading" ? texts.loading : "";
+  }, [state.kind]);
 
   function retry() {
     setState({ kind: "loading" });
@@ -77,10 +83,12 @@ export default function ScorecardPage({ onSignOut, onExpired }: Props) {
             </button>
           </div>
         </header>
+        <p role="status" className="sc-announce" ref={live} />
         <main id="karne" ref={main} tabIndex={-1}>
           {state.kind === "loading" && (
             <div className="sc-card sc-state">
-              <p role="status" className="sc-sub">
+              <h1>{texts.heading}</h1>
+              <p className="sc-sub" aria-hidden="true">
                 {texts.loading}
               </p>
               <div className="sc-skeleton" aria-hidden="true">
@@ -97,7 +105,9 @@ export default function ScorecardPage({ onSignOut, onExpired }: Props) {
               <div role="alert">
                 <h1>{texts.error}</h1>
                 <p className="msg msg-error">{texts.errorBody}</p>
-                <p className="sc-sub">{supportCode(state.requestId)}</p>
+                <p className="sc-sub">
+                  {texts.supportCode} <span className="sc-code">{state.requestId}</span>
+                </p>
               </div>
               <button type="button" className="sc-button sc-primary" onClick={retry}>
                 {texts.retry}

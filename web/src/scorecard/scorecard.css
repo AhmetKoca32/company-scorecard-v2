@@ -89,6 +89,9 @@
 .sc-empty .sc-strong { font-size: 14px; }
 .sc-state { max-width: 380px; padding: 24px; display: grid; gap: 14px; }
 .sc-state [role="alert"] { display: grid; gap: 14px; }
+.sc-code { font-family: ui-monospace, Menlo, monospace; }
+/* Yalnız ekran okuyucuya; görünen metin kartın içindedir. */
+.sc-announce { position: absolute; clip-path: inset(50%); pointer-events: none; }
 .sc-skeleton { display: flex; flex-wrap: wrap; gap: 10px; }
 .sc-skeleton i { flex: 1 1 40%; height: 72px; border-radius: 10px; background: var(--c-card-border); }
 .sc-skeleton i:last-child { flex-basis: 100%; height: 120px; }

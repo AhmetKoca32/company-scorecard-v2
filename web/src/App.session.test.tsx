@@ -44,7 +44,8 @@ function serve(over: Partial<Record<"refresh" | "scorecard" | "logout" | "login"
 }
 
 const loginHeading = () => screen.findByRole("heading", { name: "Giriş yap" });
-const cardHeading = () => screen.findByRole("heading", { name: "Çeyreğin durumu" });
+/** Yalnız veri gelince görünür; "Çeyreğin durumu" yüklenirken de vardır. */
+const cardHeading = () => screen.findByText("AÇIK TEKLİF HATTI");
 
 async function signIn(user: ReturnType<typeof userEvent.setup>) {
   await loginHeading();
@@ -106,7 +107,7 @@ describe("çıkış", () => {
     answers.refresh = () => new Promise((r) => (late = r));
     const user = userEvent.setup();
     await signIn(user);
-    expect(await screen.findByRole("status")).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent("Karne yükleniyor…");
     await user.click(screen.getByRole("button", { name: "Çıkış" }));
     await loginHeading();
     await act(async () => late(await reply(200, session)()));
