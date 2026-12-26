@@ -27,14 +27,16 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 - Hatalar `%w` ile sarılır; domain hataları tiplidir (`ErrQuoteNotFound`, `ErrInvalidTransition` …). `panic` yalnızca programlama hatası içindir.
 - HTTP hata gövdesi **RFC 9457 `application/problem+json`**. İç hata detayı, SQL, yığın izi istemciye gitmez.
 - Kaynak yoksa **ya da başka kiracıya aitse** aynı `404` (varlık sızdırılmaz).
-- Günlük: yapılandırılmış `log/slog`; her istekte `request_id` ve `tenant_id`. Token, parola, e-posta ve tutar günlüğe yazılmaz.
+- Günlük: yapılandırılmış `log/slog`; her istekte `request_id` ve `tenant_id`. `request_id` (`req-<8 hex>`) kullanıcının gördüğü destek kodudur ve yanıtta
+  `X-Request-Id` ile döner. İstek satırını kimlik doğrulamanın dışındaki ara katman yazar, bu yüzden `tenant_id` taşımaz; `tenant_id`'yi işleyicinin hata
+  satırı `request_id` ile birlikte yazar (`server.RequestID(ctx)`). Token, parola, e-posta ve tutar günlüğe yazılmaz.
 - Her dış çağrı `context.Context` ile gelir ve zaman aşımı zorunludur.
 
 ## Data rules
 - **Para:** `int64` minör birim (kuruş), PostgreSQL `bigint`; `float` hiçbir yerde. Domain'de `Money` tipi. Giriş/gösterim
   kuruşsuz varsayılır, KDV hariçtir, para birimi kurum ayarıdır.
 - **Dönem:** `Period` tipi (`YYYY-MM`); çeyrek ve yıl ay hedeflerinden türetilir.
-- **Zaman:** `timestamptz`, UTC saklanır; dönem sınırları kurumun saat diliminde (varsayılan `Europe/Istanbul`) hesaplanır.
+- **Zaman:** `timestamptz`, UTC saklanır; dönem sınırları kurumun saat diliminde (`organizations.timezone`; boş ya da geçersizse `Europe/Istanbul`) hesaplanır, tarayıcının saatiyle asla.
   Saat domain'e enjekte edilen `Clock` arayüzünden gelir; `time.Now()` doğrudan çağrılmaz.
 - **Kimlik:** iç kimlik UUID v7; kullanıcıya görünen kimlikler (`TKF-YYYY-NNN`, `İŞ-NNN`) kurum başına sayaçla üretilir.
 - **Silme:** teklif sürümleri, EventLog ve hedef tarihçesi asla güncellenmez/silinmez; diğer kayıtlarda iş kuralı gerektirmedikçe yumuşak silme yok.
@@ -61,6 +63,9 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 - `tenant.WithTx` hata dönünce geri alır: kalıcı olması gereken karar (ör. yeniden kullanılan yenileme belirteci için oturum iptali) `fn`'den nil dönüp sentinel'i sonuçta taşır, yoksa iptal geri alınır — 0003
 - `identity_is_foreign_user`'da `IS DISTINCT FROM`: bağlamsız çağrıda her kullanıcı yabancı sayılır ve sahte `cross_tenant_access` olayı yazılır — `<>` kullanılır, bağlamsız çağrı `false` döner (testli) — 0003
 - Rol üyeliğini `pg_has_role(…, 'USAGE')` ile denetlemek: NOINHERIT üyeliği kaçırır ve rol `SET ROLE` ile sahibe geçer — `'MEMBER'` kullanılır — 0003
+- `time.LoadLocation("Local")` hata vermez, makinenin dilimini döndürür; `""` de UTC verir — ikisi de `domain.LocationOrDefault` içinde ayrıca ele alınır — 0004
+- Servis görüntüsünde saat dilimi veritabanı yoksa her kurum sessizce varsayılana düşer — `cmd/api` `time/tzdata` içe aktarır — 0004
+- Vitest varsayılanda `.css` içeriğini (`?raw` dahil) boş verir, düzen testi boş metinle yeşil kalabilir — `vite.config.ts` `test.css: true`, test ayrıca CSS'in dolu olduğunu doğrular — 0004
 
 ## Enforced by tooling
 `gofmt`, `go vet`, `golangci-lint`, `go build`, `govulncheck` (Go); `tsc --noEmit` (strict), ESLint, `npm audit` (web);
