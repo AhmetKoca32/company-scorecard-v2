@@ -4,7 +4,7 @@
 - Mode: lite
 - Plan: `specs/plans/0004-plan.md`
 - Self-critique: done
-- Revision: 2 (2026-12-20, bağımsız review triage'ı; insan kabul etti; eski 0003 numarasıydı)
+- Revision: 3 (2026-12-26, plan kontrolü tur 2, L-2: çıkış isteğinin başarısız olması UX'e ve AC-2'ye eklendi; insan kabul etti; önceki: 2, 2026-12-20, bağımsız review triage'ı, eski 0003 numarasıydı)
 - Sıra: walking skeleton'un 4/4'ü. Önkoşul: 0002 ve 0003 yayında.
 
 ## Intent
@@ -26,8 +26,8 @@ olarak yapılmayanlar: gerçek rakamlar, hedef girişi, teklif/iş/gider ekranla
 
 ## User experience
 - Flow: giriş (0002) → Karne ekranı; kullanıcı ekranı okur, "Çıkış" ile oturumu sonlandırır.
-- States: boş (varsayılan, veri yok) · yükleniyor · hata (destek kodu + Tekrar dene) · oturum sona erdi (giriş ekranına yönlendirme). "No permission" durumu yoktur: dört rolün tümü Karne'yi okur.
-- Metinler (birebir): başlık çubuğu "Karne — <yıl> Q<n>"; ana başlık "Çeyreğin durumu"; alt başlık "Henüz veri yok · tüm tutarlar KDV hariç"; kahraman sayılar "Q<n> HEDEF → GERÇEKLEŞEN" / "—" / "Hedef girilmedi", "AÇIK TEKLİF HATTI" / "—" / "Açık teklif yok", "BU AY GELİR − GİDER" / "—" / "Gelir ya da gider kaydı yok", "GECİKEN TAHSİLAT" / "—" / "Geciken tahsilat yok"; grafik "AYLIK HEDEF VS GERÇEKLEŞME — SON 6 AY" / "Henüz hedef ya da tahsilat yok" / "Hedefler ve tahsilatlar girildikçe grafik burada görünecek."; "GECİKEN TAHSİLATLAR" / "Geciken tahsilat yok."; "GİDER DAĞILIMI — <AY ADI>" / "Bu ay gider girilmemiş."; yükleniyor "Karne yükleniyor…"; hata "Karne yüklenemedi" / "Bir sorun oluştu. Lütfen tekrar deneyin. Sorun sürerse destek koduyla bize ulaşın." / "Destek kodu: req-<8 hane>" / "Tekrar dene"; oturum "Tekrar giriş yapın" / "Oturumunuzun süresi doldu. Güvenliğiniz için tekrar giriş yapmanız gerekiyor." / "Giriş ekranına git".
+- States: boş (varsayılan, veri yok) · yükleniyor · hata (destek kodu + Tekrar dene) · oturum sona erdi (giriş ekranına yönlendirme) · çıkış tamamlanamadı (giriş ekranında uyarı + Tekrar dene). "No permission" durumu yoktur: dört rolün tümü Karne'yi okur.
+- Metinler (birebir): başlık çubuğu "Karne — <yıl> Q<n>"; ana başlık "Çeyreğin durumu"; alt başlık "Henüz veri yok · tüm tutarlar KDV hariç"; kahraman sayılar "Q<n> HEDEF → GERÇEKLEŞEN" / "—" / "Hedef girilmedi", "AÇIK TEKLİF HATTI" / "—" / "Açık teklif yok", "BU AY GELİR − GİDER" / "—" / "Gelir ya da gider kaydı yok", "GECİKEN TAHSİLAT" / "—" / "Geciken tahsilat yok"; grafik "AYLIK HEDEF VS GERÇEKLEŞME — SON 6 AY" / "Henüz hedef ya da tahsilat yok" / "Hedefler ve tahsilatlar girildikçe grafik burada görünecek."; "GECİKEN TAHSİLATLAR" / "Geciken tahsilat yok."; "GİDER DAĞILIMI — <AY ADI>" / "Bu ay gider girilmemiş."; yükleniyor "Karne yükleniyor…"; hata "Karne yüklenemedi" / "Bir sorun oluştu. Lütfen tekrar deneyin. Sorun sürerse destek koduyla bize ulaşın." / "Destek kodu: req-<8 hane>" / "Tekrar dene"; oturum "Tekrar giriş yapın" / "Oturumunuzun süresi doldu. Güvenliğiniz için tekrar giriş yapmanız gerekiyor." / "Giriş ekranına git"; çıkış uyarısı "Çıkış tamamlanamadı. Bağlantınızı kontrol edip yeniden deneyin." / "Tekrar dene".
 - Design reference: [Şirket Karnesi — Walking skeleton mockup](https://claude.ai/artifact/4Mby1hto9tsP9srwhXx79v), sabit sürüm `1797760678-5d44`. Artboard'lar: "3 · Karne, boş (masaüstü)", "4 · Karne, boş (telefon)", "5 · Karne durumları". Kaynak: Alan Tanım Dokümanı Ekran 1 (`docs/domain-brief-v2.pdf`). Tasarım sonradan değişirse bu bir spec değişikliğidir (R-08); yukarıdaki metinler tasarımdan bağımsız doğrulama içindir.
 - Accessibility: tüm etkileşimli öğelere Tab ile erişilir, etiketler ve rol bilgisi doğru, metin kontrastı en az 4.5:1, durum değişiklikleri (yükleniyor, hata) ekran okuyucuya duyurulur.
 
@@ -40,7 +40,7 @@ olarak yapılmayanlar: gerçek rakamlar, hedef girişi, teklif/iş/gider ekranla
 
 ## Acceptance criteria
 - [ ] AC-1 — Giriş yapmış kullanıcı Karne ekranını görür; başlıkta kullanıcının adı, rolü, şirket adı, çeyrek bilgisi ve "Çıkış" bağlantısı bulunur; çeyrek kurumun saat diliminde hesaplanır (31 Aralık 23:30 UTC, `Europe/Istanbul` kurumunda yeni yılın ilk çeyreğidir).
-- [ ] AC-2 — "Çıkış" oturumu sonlandırır ve giriş ekranına döner.
+- [ ] AC-2 — "Çıkış" oturumu sonlandırır ve giriş ekranına döner; çıkış isteği başarısız olursa giriş ekranında "Çıkış tamamlanamadı. Bağlantınızı kontrol edip yeniden deneyin." uyarısı ve "Tekrar dene" gösterilir ve ekran okuyucuya duyurulur.
 - [ ] AC-3 — Dört rolden her birinin kullanıcısı Karne'yi görebilir.
 - [ ] AC-4 — Şirkette veri yokken dört kahraman sayı "—" ve yukarıdaki alt yazılarını gösterir; grafik, geciken tahsilat listesi ve gider dağılımı yukarıdaki boş durum metinlerini gösterir.
 - [ ] AC-5 — Kurum B'de veri varken kurum A'nın kullanıcısı yalnızca kendi şirketinin (boş) karnesini görür; B'nin şirket adı, kullanıcı adları ve hiçbir değeri ekranda ya da yanıtta bulunmaz.
