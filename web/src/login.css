@@ -55,7 +55,8 @@
 @media (min-width: 768px) {
   .login-page { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: 1fr; }
   .login-brand { --bar-scale: 1; gap: 40px; padding: 40px 48px 0; }
-  .login-brand .brand { font-size: 21px; }
+  .login-brand .brand { gap: 13px; font-size: 21px; }
+  .login-brand .brand svg { width: 32px; height: 32px; }
   .login-tagline { margin-top: 40px; max-width: 11ch; font-size: clamp(36px, 4vw, 50px); line-height: 1.1; letter-spacing: -0.03em; }
   .login-bars { gap: 16px; }
   .login-wrap { max-width: 444px; margin: auto; padding: 48px 32px; }
