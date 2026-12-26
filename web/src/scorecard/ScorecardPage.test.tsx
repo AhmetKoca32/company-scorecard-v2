@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setSession } from "../auth/session";
 import ScorecardPage from "./ScorecardPage";
+import { initials } from "./labels";
 
 const card = {
   user: { name: "Ayşe Yılmaz", role: "sales" },
@@ -39,6 +40,20 @@ describe("Karne ekranı", () => {
     expect(await within(bar).findByText("Karne — 2027 Q1")).toBeInTheDocument();
     for (const t of ["Ayşe Yılmaz", "Satış", "Acme Ltd"]) expect(within(bar).getByText(t)).toBeInTheDocument();
     expect(within(bar).getByRole("button", { name: "Çıkış" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Ayşe Yılmaz", "AY"],
+    ["  ismail  can  ışık ", "İI"],
+    ["Örnek", "Ö"],
+    ["", ""],
+  ])("rozet %j adından %j üretir; ekran okuyucuya okunmaz", async (name, badge) => {
+    expect(initials(name)).toBe(badge);
+    show(() => ok({ ...card, user: { name, role: "sales" } }));
+    await screen.findByText("Satış");
+    const el = document.querySelector(".sc-avatar");
+    expect(el).toHaveTextContent(new RegExp(`^${badge}$`));
+    expect(el).toHaveAttribute("aria-hidden", "true");
   });
 
   it.each([

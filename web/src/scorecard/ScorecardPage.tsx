@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { loadScorecard, type Scorecard } from "../api/scorecard";
-import { expenses, heroes, roleLabel, supportCode, texts, title } from "./labels";
+import { expenses, heroes, initials, roleLabel, supportCode, texts, title } from "./labels";
 import "./scorecard.css";
 
 type State = { kind: "loading" } | { kind: "error"; requestId: string } | { kind: "ok"; scorecard: Scorecard };
@@ -42,39 +42,62 @@ export default function ScorecardPage({ onSignOut, onExpired }: Props) {
   return (
     <div className="sc-shell">
       <nav className="sc-nav" aria-label={texts.menu}>
-        <div className="sc-brand">ŞİRKET KARNESİ</div>
+        <div className="sc-brand">
+          ŞİRKET <span>KARNESİ</span>
+        </div>
         <a href="#karne" aria-current="page">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <rect x="2" y="2" width="5" height="5" rx="1" />
+            <rect x="9" y="2" width="5" height="5" rx="1" />
+            <rect x="2" y="9" width="5" height="5" rx="1" />
+            <rect x="9" y="9" width="5" height="5" rx="1" />
+          </svg>
           {texts.scorecard}
         </a>
       </nav>
       <div className="sc-body">
         <header className="sc-bar">
           <div className="sc-title">{card ? title(card.period.year, card.period.quarter) : texts.scorecard}</div>
-          <div className="sc-who">
+          {card && (
+            <>
+              <div className="sc-org">{card.organization.name}</div>
+              <div className="sc-user">
+                <span>{card.user.name}</span> (<span>{roleLabel(card.user.role)}</span>)
+              </div>
+            </>
+          )}
+          <div className="sc-out">
             {card && (
-              <>
-                <span>{card.organization.name}</span>
-                <span className="sc-strong">{card.user.name}</span>
-                <span>{roleLabel(card.user.role)}</span>
-              </>
+              <span className="sc-avatar" aria-hidden="true">
+                {initials(card.user.name)}
+              </span>
             )}
-            <button type="button" className="sc-button" onClick={onSignOut}>
+            <button type="button" onClick={onSignOut}>
               {texts.signOut}
             </button>
           </div>
         </header>
         <main id="karne" ref={main} tabIndex={-1}>
           {state.kind === "loading" && (
-            <p role="status" className="sc-card sc-state">
-              {texts.loading}
-            </p>
+            <div className="sc-card sc-state">
+              <p role="status" className="sc-sub">
+                {texts.loading}
+              </p>
+              <div className="sc-skeleton" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+                <i />
+                <i />
+              </div>
+            </div>
           )}
           {state.kind === "error" && (
             <div className="sc-card sc-state">
               <div role="alert">
                 <h1>{texts.error}</h1>
-                <p>{texts.errorBody}</p>
-                <p className="sc-strong">{supportCode(state.requestId)}</p>
+                <p className="msg msg-error">{texts.errorBody}</p>
+                <p className="sc-sub">{supportCode(state.requestId)}</p>
               </div>
               <button type="button" className="sc-button sc-primary" onClick={retry}>
                 {texts.retry}
@@ -91,8 +114,10 @@ export default function ScorecardPage({ onSignOut, onExpired }: Props) {
 function Sections({ card }: { card: Scorecard }) {
   return (
     <>
-      <h1>{texts.heading}</h1>
-      <p className="sc-sub">{texts.subheading}</p>
+      <div>
+        <h1>{texts.heading}</h1>
+        <p className="sc-sub">{texts.subheading}</p>
+      </div>
       <ul className="sc-heroes">
         {heroes(card.period.quarter).map((h) => (
           <li key={h.label} className="sc-card">
@@ -102,22 +127,24 @@ function Sections({ card }: { card: Scorecard }) {
           </li>
         ))}
       </ul>
-      <section className="sc-card" aria-labelledby="sc-chart">
-        <h2 id="sc-chart">{texts.chart}</h2>
-        <div className="sc-empty">
-          <p className="sc-strong">{texts.chartEmpty}</p>
-          <p>{texts.chartHint}</p>
+      <div className="sc-split">
+        <section className="sc-card sc-chart" aria-labelledby="sc-chart">
+          <h2 id="sc-chart">{texts.chart}</h2>
+          <div className="sc-empty">
+            <p className="sc-strong">{texts.chartEmpty}</p>
+            <p>{texts.chartHint}</p>
+          </div>
+        </section>
+        <div className="sc-pair">
+          <section className="sc-card" aria-labelledby="sc-overdue">
+            <h2 id="sc-overdue">{texts.overdue}</h2>
+            <p className="sc-sub">{texts.overdueEmpty}</p>
+          </section>
+          <section className="sc-card" aria-labelledby="sc-expenses">
+            <h2 id="sc-expenses">{expenses(card.period.month)}</h2>
+            <p className="sc-sub">{texts.expensesEmpty}</p>
+          </section>
         </div>
-      </section>
-      <div className="sc-pair">
-        <section className="sc-card" aria-labelledby="sc-overdue">
-          <h2 id="sc-overdue">{texts.overdue}</h2>
-          <p>{texts.overdueEmpty}</p>
-        </section>
-        <section className="sc-card" aria-labelledby="sc-expenses">
-          <h2 id="sc-expenses">{expenses(card.period.month)}</h2>
-          <p>{texts.expensesEmpty}</p>
-        </section>
       </div>
     </>
   );

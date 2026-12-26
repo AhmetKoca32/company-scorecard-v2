@@ -6,6 +6,11 @@ export const colors = {
   text: "#0f172a",
   textMuted: "#475569",
   brand: "#0f1a2e",
+  brandAccent: "#60a5fa",
+  brandLabel: "#93c5fd",
+  brandText: "#cbd5e1",
+  brandMuted: "#94a3b8",
+  navActive: "#2563eb",
   accent: "#1d4ed8",
   onAccent: "#ffffff",
   fieldBorder: "#94a3b8",
@@ -36,8 +41,13 @@ export const textPairs: ReadonlyArray<readonly [ColorName, ColorName]> = [
   ["noticeText", "noticeBg"],
   ["onDisabled", "disabledBg"],
   ["text", "fieldDisabled"],
-  // Karne (spec 0004): yan menü ve ikincil düğme
+  // Karne (spec 0004): yan menü, koyu kart ve ikincil düğme
   ["onAccent", "brand"],
+  ["brandAccent", "brand"],
+  ["brandLabel", "brand"],
+  ["brandText", "brand"],
+  ["brandMuted", "brand"],
+  ["onAccent", "navActive"],
   ["accent", "card"],
 ];
 

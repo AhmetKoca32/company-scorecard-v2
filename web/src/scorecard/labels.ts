@@ -47,4 +47,11 @@ const roles: Readonly<Record<string, string>> = {
   viewer: "Görüntüleyici",
 };
 
+/** Rozet: ilk ve son adın baş harfleri. */
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/);
+  const picked = words.length > 1 ? [words[0], words.at(-1)] : words;
+  return picked.map((w) => Array.from(w ?? "")[0] ?? "").join("").toLocaleUpperCase("tr");
+}
+
 export const roleLabel = (role: string) => roles[role] ?? role;

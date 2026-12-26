@@ -28,7 +28,7 @@ describe("düzen kuralları", () => {
     const columns = Array.from(base.matchAll(/grid-template-columns:\s*([^;]+);/g), (m) => m[1]);
     expect(columns.length).toBeGreaterThanOrEqual(3);
     expect(new Set(columns)).toEqual(new Set(["minmax(0, 1fr)"]));
-    for (const s of [".sc-shell", ".sc-shell main", ".sc-heroes", ".sc-pair"]) {
+    for (const s of [".sc-shell", ".sc-shell main", ".sc-heroes", ".sc-pair", ".sc-split"]) {
       expect(rule(base, s)).toContain("grid-template-columns: minmax(0, 1fr)");
     }
   });
@@ -36,6 +36,12 @@ describe("düzen kuralları", () => {
   it("768 px ve üstünde menü yandadır", () => {
     expect(rule(wide, ".sc-shell:not(.sc-center)")).toContain("grid-template-columns: 220px minmax(0, 1fr)");
     expect(rule(wide, ".sc-nav")).toContain("flex-direction: column");
+  });
+
+  it("768 px ve üstünde grafik ve listeler yan yanadır (2:1), dar kalınca alt alta iner", () => {
+    expect(rule(wide, ".sc-split")).toContain("flex-wrap: wrap");
+    expect(rule(wide, ".sc-chart")).toContain("flex: 2 1 440px");
+    expect(rule(wide, ".sc-pair")).toContain("flex: 1 1 220px");
   });
 
   it("içerik yatay kaydırma gerektirmez: sabit genişlik yok, uzun sözcük bölünür", () => {

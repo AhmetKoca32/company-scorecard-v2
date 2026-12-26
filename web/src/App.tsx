@@ -58,7 +58,7 @@ function SessionExpired() {
         <div className="sc-card sc-state">
           <div role="alert">
             <h1>{texts.expired}</h1>
-            <p>{texts.expiredBody}</p>
+            <p className="msg msg-notice">{texts.expiredBody}</p>
           </div>
           <button type="button" className="sc-button sc-primary" onClick={dismissNotice}>
             {texts.toLogin}
