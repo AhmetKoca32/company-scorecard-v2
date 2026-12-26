@@ -2,7 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setSession } from "../auth/session";
 import ScorecardPage from "./ScorecardPage";
-import { initials } from "./labels";
+import { expenses } from "./labels";
 
 const card = {
   user: { name: "Ayşe Yılmaz", role: "sales" },
@@ -25,7 +25,7 @@ function show(fetchImpl: typeof fetch) {
   return { onSignOut, onExpired, fetchMock };
 }
 /** Yalnız veri gelince görünen bir metin; "Çeyreğin durumu" yüklenirken de vardır. */
-const loaded = () => screen.findByText("AÇIK TEKLİF HATTI");
+const loaded = () => screen.findByText("Açık teklif hattı");
 /** Yükleniyor metni duyuru bölgesine yazıldı. */
 const announced = () => vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Karne yükleniyor…$/));
 const sentId = (init?: RequestInit) => (init?.headers as Record<string, string>)["X-Request-Id"];
@@ -46,18 +46,35 @@ describe("Karne ekranı", () => {
     expect(within(bar).getByRole("button", { name: "Çıkış" })).toBeInTheDocument();
   });
 
-  it.each([
-    ["Ayşe Yılmaz", "AY"],
-    ["  ismail  can  ışık ", "İI"],
-    ["Örnek", "Ö"],
-    ["", ""],
-  ])("rozet %j adından %j üretir; ekran okuyucuya okunmaz", async (name, badge) => {
-    expect(initials(name)).toBe(badge);
-    show(() => ok({ ...card, user: { name, role: "sales" } }));
-    await screen.findByText("Satış");
-    const el = document.querySelector(".sc-avatar");
-    expect(el).toHaveTextContent(new RegExp(`^${badge}$`));
-    expect(el).toHaveAttribute("aria-hidden", "true");
+  it("baş harf rozeti yoktur; ad, rol ve şirket bir kez yazılır", async () => {
+    show(() => ok());
+    const bar = await screen.findByRole("banner");
+    await within(bar).findByText("Ayşe Yılmaz");
+    expect(document.querySelector(".sc-avatar")).toBeNull();
+    expect(screen.queryByText("AY")).not.toBeInTheDocument();
+    for (const t of ["Ayşe Yılmaz", "Satış", "Acme Ltd"]) expect(screen.getAllByText(t)).toHaveLength(1);
+  });
+
+  it("menünün başında logo ve ürün adı vardır; logo okunmaz, bağlantı değildir", async () => {
+    show(() => ok());
+    const brand = within(screen.getByRole("navigation", { name: "Ana menü" })).getByText("Şirket Karnesi");
+    expect(brand.closest("a")).toBeNull();
+    expect(brand.parentElement?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    await loaded();
+  });
+
+  it("gider başlığında ayın adı normal yazılır", () => {
+    const names = Array.from({ length: 12 }, (_, i) => expenses(`2027-${String(i + 1).padStart(2, "0")}`).replace("Gider dağılımı — ", ""));
+    expect(names).toEqual(["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]);
+  });
+
+  it("boş grafikteki çubuklar süstür: ekran okuyucuya okunmaz", async () => {
+    show(() => ok());
+    await loaded();
+    const ghost = document.querySelector(".sc-ghost");
+    expect(ghost?.children).toHaveLength(6);
+    expect(ghost).toHaveAttribute("aria-hidden", "true");
+    expect(ghost).toHaveTextContent(/^$/);
   });
 
   it.each([
@@ -76,23 +93,23 @@ describe("Karne ekranı", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Çeyreğin durumu" })).toBeInTheDocument();
     expect(screen.getByText("Henüz veri yok · tüm tutarlar KDV hariç")).toBeInTheDocument();
     expect(within(screen.getByRole("main")).getAllByRole("listitem").map((li) => Array.from(li.children, (c) => c.textContent))).toEqual([
-      ["Q1 HEDEF → GERÇEKLEŞEN", "—", "Hedef girilmedi"],
-      ["AÇIK TEKLİF HATTI", "—", "Açık teklif yok"],
-      ["BU AY GELİR − GİDER", "—", "Gelir ya da gider kaydı yok"],
-      ["GECİKEN TAHSİLAT", "—", "Geciken tahsilat yok"],
+      ["Q1 hedef → gerçekleşen", "—", "Hedef girilmedi"],
+      ["Açık teklif hattı", "—", "Açık teklif yok"],
+      ["Bu ay gelir − gider", "—", "Gelir ya da gider kaydı yok"],
+      ["Geciken tahsilat", "—", "Geciken tahsilat yok"],
     ]);
     const region = (name: string) => within(screen.getByRole("region", { name }));
-    const chart = region("AYLIK HEDEF VS GERÇEKLEŞME — SON 6 AY");
+    const chart = region("Aylık hedef vs gerçekleşme — son 6 ay");
     expect(chart.getByText("Henüz hedef ya da tahsilat yok")).toBeInTheDocument();
     expect(chart.getByText("Hedefler ve tahsilatlar girildikçe grafik burada görünecek.")).toBeInTheDocument();
-    expect(region("GECİKEN TAHSİLATLAR").getByText("Geciken tahsilat yok.")).toBeInTheDocument();
-    expect(region("GİDER DAĞILIMI — OCAK").getByText("Bu ay gider girilmemiş.")).toBeInTheDocument();
+    expect(region("Geciken tahsilatlar").getByText("Geciken tahsilat yok.")).toBeInTheDocument();
+    expect(region("Gider dağılımı — Ocak").getByText("Bu ay gider girilmemiş.")).toBeInTheDocument();
   });
 
   it("çeyrek ve ay tarayıcının saatinden değil yanıttan gelir", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-15T12:00:00Z") }); // her saat diliminde Aralık
     show(() => ok());
-    expect(await screen.findByRole("region", { name: "GİDER DAĞILIMI — OCAK" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Gider dağılımı — Ocak" })).toBeInTheDocument();
     expect(screen.getByText("Karne — 2027 Q1")).toBeInTheDocument();
   });
 
@@ -102,18 +119,18 @@ describe("Karne ekranı", () => {
     await announced();
     expect(within(screen.getByRole("main")).getByText("Karne yükleniyor…")).toBeVisible();
     expect(screen.getByRole("heading", { level: 1, name: "Çeyreğin durumu" })).toBeInTheDocument();
-    expect(screen.queryByText("AÇIK TEKLİF HATTI")).not.toBeInTheDocument();
+    expect(screen.queryByText("Açık teklif hattı")).not.toBeInTheDocument();
     await act(async () => answer(await ok()));
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
     expect(screen.queryByText("Karne yükleniyor…")).not.toBeInTheDocument();
-    expect(screen.getByText("AÇIK TEKLİF HATTI")).toBeInTheDocument();
+    expect(screen.getByText("Açık teklif hattı")).toBeInTheDocument();
   });
 
   it("100 ms dolmadan gelen yanıttan sonra duyuru bölgesi boş kalır", async () => {
     vi.useFakeTimers();
     show(() => ok());
     await act(() => vi.advanceTimersByTimeAsync(50));
-    expect(screen.getByText("AÇIK TEKLİF HATTI")).toBeInTheDocument();
+    expect(screen.getByText("Açık teklif hattı")).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(200));
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
