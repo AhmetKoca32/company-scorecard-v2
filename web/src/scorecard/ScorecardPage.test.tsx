@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { setSession } from "../auth/session";
 import ScorecardPage from "./ScorecardPage";
 import { initials } from "./labels";
-import { renderToStaticMarkup } from "react-dom/server";
 
 const card = {
   user: { name: "Ayşe Yılmaz", role: "sales" },
@@ -27,6 +26,8 @@ function show(fetchImpl: typeof fetch) {
 }
 /** Yalnız veri gelince görünen bir metin; "Çeyreğin durumu" yüklenirken de vardır. */
 const loaded = () => screen.findByText("AÇIK TEKLİF HATTI");
+/** Yükleniyor metni duyuru bölgesine yazıldı. */
+const announced = () => vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Karne yükleniyor…$/));
 const sentId = (init?: RequestInit) => (init?.headers as Record<string, string>)["X-Request-Id"];
 
 beforeEach(() => setSession({ accessToken: "t", expiresAt: "x", user: { id: "u", role: "sales", organization: { id: "o" } } }));
@@ -98,7 +99,8 @@ describe("Karne ekranı", () => {
   it("veri gelene dek yükleniyor durumunu duyurur", async () => {
     let answer: (r: Response) => void = () => undefined;
     show(() => new Promise((r) => (answer = r)));
-    expect(screen.getByRole("status")).toHaveTextContent(/^Karne yükleniyor…$/);
+    await announced();
+    expect(within(screen.getByRole("main")).getByText("Karne yükleniyor…")).toBeVisible();
     expect(screen.getByRole("heading", { level: 1, name: "Çeyreğin durumu" })).toBeInTheDocument();
     expect(screen.queryByText("AÇIK TEKLİF HATTI")).not.toBeInTheDocument();
     await act(async () => answer(await ok()));
@@ -108,18 +110,22 @@ describe("Karne ekranı", () => {
   });
 
   it("duyuru bölgesi metninden önce vardır ve durumlar arasında aynı öğe kalır", async () => {
-    const first = document.createElement("div");
-    first.innerHTML = renderToStaticMarkup(<ScorecardPage onSignOut={vi.fn()} onExpired={vi.fn()} />);
-    expect(within(first).getByRole("status")).toBeEmptyDOMElement();
-
-    const { fetchMock } = show(() => Promise.reject(new TypeError("network")));
+    vi.useFakeTimers();
+    const { fetchMock } = show(() => new Promise((_, reject) => setTimeout(() => reject(new TypeError("network")), 500)));
     const region = screen.getByRole("status");
+    expect(region).toBeEmptyDOMElement();
+    await act(() => vi.advanceTimersByTimeAsync(99));
+    expect(region).toBeEmptyDOMElement();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(region).toHaveTextContent(/^Karne yükleniyor…$/);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    vi.useRealTimers();
     const retry = await screen.findByRole("button", { name: "Tekrar dene" });
     expect(region).toBeEmptyDOMElement();
     fetchMock.mockImplementation(never);
     await userEvent.setup().click(retry);
     expect(screen.getByRole("status")).toBe(region);
-    expect(region).toHaveTextContent(/^Karne yükleniyor…$/);
+    await announced();
   });
 
   it.each([
@@ -135,7 +141,7 @@ describe("Karne ekranı", () => {
 
     fetchMock.mockImplementation(never);
     await userEvent.setup().click(screen.getByRole("button", { name: "Tekrar dene" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Karne yükleniyor…");
+    await announced();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(sentId(fetchMock.mock.calls[1]?.[1])).not.toBe(sentId(fetchMock.mock.calls[0]?.[1]));

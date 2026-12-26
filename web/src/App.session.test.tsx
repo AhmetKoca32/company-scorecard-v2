@@ -107,7 +107,7 @@ describe("çıkış", () => {
     answers.refresh = () => new Promise((r) => (late = r));
     const user = userEvent.setup();
     await signIn(user);
-    expect(await screen.findByRole("status")).toHaveTextContent("Karne yükleniyor…");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Karne yükleniyor…"));
     await user.click(screen.getByRole("button", { name: "Çıkış" }));
     await loginHeading();
     await act(async () => late(await reply(200, session)()));

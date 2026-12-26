@@ -33,6 +33,13 @@ describe("düzen kuralları", () => {
     }
   });
 
+  it("duyuru bölgesi görünmez ve yer kaplamaz, ama ekran okuyucudan gizlenmez", () => {
+    const announce = rule(base, ".sc-announce");
+    expect(announce).toContain("position: absolute");
+    expect(announce).toContain("clip-path: inset(50%)");
+    expect(announce).not.toMatch(/display:\s*none|visibility:\s*hidden/);
+  });
+
   it("768 px ve üstünde menü yandadır", () => {
     expect(rule(wide, ".sc-shell:not(.sc-center)")).toContain("grid-template-columns: 220px minmax(0, 1fr)");
     expect(rule(wide, ".sc-nav")).toContain("flex-direction: column");

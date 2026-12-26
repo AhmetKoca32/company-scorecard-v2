@@ -5,6 +5,9 @@ import "./scorecard.css";
 
 type State = { kind: "loading" } | { kind: "error"; requestId: string } | { kind: "ok"; scorecard: Scorecard };
 
+/** Duyuru bölgesinin sayfaya girmesi ile metninin yazılması arasındaki süre. */
+const announceDelayMs = 100;
+
 interface Props {
   onSignOut: () => void;
   /** Oturum sessizce yenilenemedi. */
@@ -32,10 +35,19 @@ export default function ScorecardPage({ onSignOut, onExpired }: Props) {
     };
   }, [attempt]);
 
-  // Ekran okuyucu ancak önceden var olan bölgedeki değişikliği duyurur: bölge hep durur, metni sonradan yazılır.
+  // Ekran okuyucu ancak önceden var olan bölgedeki değişikliği duyurur: bölge hep durur, metni sonradan
+  // yazılır. Zamanlayıcı şart: eşzamanlı çizimde efekt, bölgenin eklendiği karede çalışır.
   const live = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    if (live.current) live.current.textContent = state.kind === "loading" ? texts.loading : "";
+    const say = (text: string) => {
+      if (live.current) live.current.textContent = text;
+    };
+    if (state.kind !== "loading") {
+      say("");
+      return;
+    }
+    const timer = setTimeout(() => say(texts.loading), announceDelayMs);
+    return () => clearTimeout(timer);
   }, [state.kind]);
 
   function retry() {
