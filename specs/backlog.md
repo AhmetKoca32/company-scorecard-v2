@@ -77,3 +77,4 @@ fix-2 lands here with `Deferred by: auto`). Nothing lands here without that deci
   — Recommendation: the first slice that returns real figures widens the web contract first and tests "null → —, number → amount" — Deferred by: Ahmet KOCA, 2026-12-26, accepted the reviewer's recommendation
 - **B-28** — After "Çıkış" and "Giriş ekranına git" the keyboard focus falls back to the top of the page — Source: spec 0004 review round 1 (I-3) 2026-12-26 — Severity: Info (every control is still reachable by Tab)
   — Recommendation: move the focus to the heading or the email field when the login page opens, in the first change that touches `web/src/LoginPage.tsx` — Deferred by: Ahmet KOCA, 2026-12-26, accepted the reviewer's recommendation
+  — Re-deferred 2026-12-27 (spec 0006): the change touches the markup of `LoginPage.tsx` only and preserves its behavior; the trigger stays for the next behavior change there (auto, 0006 plan onayı)
