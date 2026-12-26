@@ -109,6 +109,15 @@ describe("Karne ekranı", () => {
     expect(screen.getByText("AÇIK TEKLİF HATTI")).toBeInTheDocument();
   });
 
+  it("100 ms dolmadan gelen yanıttan sonra duyuru bölgesi boş kalır", async () => {
+    vi.useFakeTimers();
+    show(() => ok());
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    expect(screen.getByText("AÇIK TEKLİF HATTI")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
   it("duyuru bölgesi metninden önce vardır ve durumlar arasında aynı öğe kalır", async () => {
     vi.useFakeTimers();
     const { fetchMock } = show(() => new Promise((_, reject) => setTimeout(() => reject(new TypeError("network")), 500)));
