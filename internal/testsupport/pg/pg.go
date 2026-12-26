@@ -44,8 +44,11 @@ func Start(t *testing.T) *Instance {
 		postgres.WithDatabase("scorecard"),
 		postgres.WithUsername("scorecard"),
 		postgres.WithPassword("scorecard"),
+		// The log line alone is not enough: Docker Desktop may publish the mapped port a moment later,
+		// and the connection string then fails with "port not found".
 		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(time.Minute)),
+			wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(time.Minute),
+			wait.ForListeningPort("5432/tcp").WithStartupTimeout(time.Minute)),
 	)
 	if err != nil {
 		t.Fatalf("start postgres: %v", err)
