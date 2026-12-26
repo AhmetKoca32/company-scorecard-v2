@@ -12,6 +12,8 @@
 - Excel içe aktarma: dosya boyutu sınırı, içerik doğrulama, `=`/`+`/`-`/`@` ile başlayan hücrelerin etkisizleştirilmesi (formül enjeksiyonu), kültüre duyarlı sayı ayrıştırma.
 - Hata gövdeleri iç ayrıntı sızdırmaz (RFC 9457, `docs/conventions.md`). Güvenlik başlıkları: CSP, HSTS, `X-Content-Type-Options`; sıkı CORS; her yerde TLS.
 - Kişisel veri (müşteri iletişim bilgisi), token, parola ve tutarlar günlüğe yazılmaz.
+- İstek günlüğü ham yolu ve sorguyu yazmaz, eşleşen rota kalıbını yazar (yolda kimlik ya da belirteç olabilir). İstemcinin verdiği `X-Request-Id`
+  yalnız tam `req-` + 8 küçük onaltılık hane ise kabul edilir; başka her değer sunucunun ürettiğiyle değişir.
 
 ## AuthN / AuthZ
 - **Kimlik:** e-posta + parola (**Argon2id**) ve Google/Microsoft girişi (OIDC). Kurumsal SSO v2'dir.
@@ -19,12 +21,16 @@
   SHA-256 özeti. Yenileme `HttpOnly; SameSite=Strict` çerezinde, erişim belirteci bellekte; yeniden kullanılan yenileme belirteci oturumu iptal eder; kullanıcı devre dışı bırakılınca oturumları aynı işlemde iptal edilir.
   Dinleyicide okuma/yazma/boşta zaman aşımları vardır (`server.NewHTTP`); giriş isteği 3 sn bağlam tavanıyla çalışır, Argon2 yuvası bulunamazsa 503.
   Login'de e-posta başına 5 başarısızlıkta 15 dk kilit (bilinmeyen e-posta da aynı davranır, kilit uzatılmaz), IP başına dakikada 10 deneme (429).
+  Web, 401 alınca oturumu bir kez yeniler; yalnız yenilemenin 401'i "oturum bitti" sayılır. **Bilinen sınırlar:** (a) yenileme sekme başına tek uçuşludur;
+  iki sekme aynı anda yenilerse ikincisi "yeniden kullanım" sayılıp oturumu iptal ettirebilir (B-19). (b) Çıkış sunucuya ulaşmazsa oturum ve `HttpOnly`
+  çerez kalır; giriş ekranında uyarı ve "Tekrar dene" çıkar, kullanıcı bunu geçip sayfayı yenilerse oturum geri gelir.
 - **Yetki:** varsayılan reddet (default-deny). RBAC matrisi (sahip / satış / finans / görüntüleyici) application pipeline'ında
   zorunlu; her hücre testlidir. Satış yalnızca kendi tekliflerini yazar.
 - **Tenant izolasyonu:** `tenant_id` + zorunlu tenant koşulu + PostgreSQL RLS (`set_config(…, true)`, işlem yerel); başka kiracının kaydı **404**
   ([ADR 0004](decisions/0004-rls-two-role-model.md)). Şirket bağlamı yalnız oturumdan türetilir, istemci (gövde, başlık, sorgu) değiştiremez.
   Çalışma zamanı rolü sahip ya da süper kullanıcı değildir ve `api` başlarken denetlenir; **sahip rol üretimde süper kullanıcı olmamalı**.
-  RLS'in **iki** belgelenmiş istisnası vardır, ikisi de `SECURITY DEFINER`: giriş e-posta araması ve 404'ü sınıflandıran `identity_is_foreign_user`.
+  `users` ve `organizations` RLS altındadır; çalışma rolü `organizations`'ın yalnız `id`, `name`, `timezone` sütunlarını, yalnız kendi satırında okur
+  ([ADR 0005](decisions/0005-scorecard-identity-port.md)). RLS'in **iki** belgelenmiş istisnası vardır, ikisi de `SECURITY DEFINER`: giriş e-posta araması ve 404'ü sınıflandıran `identity_is_foreign_user`.
   Yetki ihlali denemesi (başka kurumun kaydı) `cross_tenant_access` olayı olarak yazılır (aktör, hedef, zaman); olay bloklamayan sınırlı bir
   kuyruktan yazılır, bu yüzden süreç çökerse ya da kuyruk taşarsa kaybolabilir (sayılır ve günlüğe yazılır). Kuyruk işçisi çalışma havuzunu
   paylaşır: çok sayıda yabancı kimlik göndererek havuz rekabeti yaratmak genel gecikme olarak görünebilir, bir kimliğin varlığına bağlanamaz.

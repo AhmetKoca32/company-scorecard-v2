@@ -3,6 +3,8 @@ package server
 import (
 	"net/http"
 	"time"
+
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/clock"
 )
 
 // New returns the service router. Each route function registers a module's endpoints.
@@ -12,7 +14,7 @@ func New(p Pinger, routes ...func(*http.ServeMux)) http.Handler {
 	for _, add := range routes {
 		add(mux)
 	}
-	return secureHeaders(mux)
+	return requestID(clock.Real{}, secureHeaders(mux))
 }
 
 // secureHeaders adds the response headers every endpoint carries (docs/security.md).

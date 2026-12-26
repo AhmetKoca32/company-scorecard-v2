@@ -327,3 +327,55 @@ func TestIntegrationEveryTenantTableIsProtected(t *testing.T) {
 		t.Fatalf("the check must flag a new unprotected table, got %v", got)
 	}
 }
+
+// Spec 0004, AC-5: the runtime role reads its own organization's row and no other, only the granted
+// columns, and writes none. Without a tenant it reads nothing.
+func TestIntegrationOrganizationsAreTenantBound(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+
+	if n := count(ctx, t, w.runtime, `select count(id) from organizations`); n != 0 {
+		t.Fatalf("organizations: want 0 rows without a tenant, got %d", n)
+	}
+	for org, name := range map[string]string{orgA: "A", orgB: "B"} {
+		err := tenant.WithTx(ctx, w.runtime, org, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `select id::text, name, timezone from organizations`) // no WHERE on purpose
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			n := 0
+			for rows.Next() {
+				var id, got string
+				var tz *string
+				if err := rows.Scan(&id, &got, &tz); err != nil {
+					return err
+				}
+				if id != org || got != name {
+					t.Errorf("inside tenant %s the row of %s (%s) is visible", name, got, id)
+				}
+				n++
+			}
+			if n != 1 {
+				t.Errorf("tenant %s: want its own row only, got %d", name, n)
+			}
+			return rows.Err()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, stmt := range []string{
+		`select created_at from organizations`,
+		`update organizations set name = 'changed'`, `delete from organizations`,
+		`insert into organizations (id, name, created_at) values ('0190a0b0-0000-7000-8000-00000000000c', 'C', now())`,
+	} {
+		err := tenant.WithTx(ctx, w.runtime, orgA, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, stmt)
+			return err
+		})
+		if sqlState(err) != "42501" {
+			t.Errorf("%q: the runtime role must be refused (42501), got %v", stmt, err)
+		}
+	}
+}

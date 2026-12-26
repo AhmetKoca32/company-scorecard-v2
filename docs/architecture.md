@@ -34,6 +34,8 @@ Dizin düzeni: `cmd/api/` · `internal/<modül>/{domain,app,infra,http}/` · `we
   doğrulama → yetki (RBAC) → tenant bağlama → telemetri → (yalnız sorgularda) önbellek.
 - `scorecard` yazmaz; sorgu/görünüm okur. Önbellek geçersiz kılma, yazan komutun sonunda olayla tetiklenir.
 - `web/` backend ile yalnızca REST ile konuşur.
+- Bir modül başka modülün verisine ihtiyaç duyarsa kendi `app`'inde port tanımlar, portu kendi `infra`'sı öteki modülün `app`'i ile uygular; `http`
+  oturumu dışarıdan verilen işlevlerle okur, bağlama `cmd/api`'dedir ([ADR 0005](decisions/0005-scorecard-identity-port.md)).
 - **Tenant izolasyonu iki katmanlıdır:** her tabloda `tenant_id` + her sorguda zorunlu tenant koşulu + PostgreSQL RLS
   (işlem başına `set_config('app.tenant_id', …, true)`, yalnız `tenant.WithTx`/`tenant.Bind` ile; değer oturumdan gelir). Başka kiracının
   kaydı **404** döner. İki rol: sahip (`scorecard`, migrasyon ve `setup`) ve çalışma zamanı (`scorecard_app`, RLS onu bağlar);
@@ -50,8 +52,10 @@ Her madde `scripts/check` içindeki mimari testle (`internal/arch`) doğrulanır
 7. `web/`, backend kodunu içe aktarmaz; sözleşme REST'tir.
 Üçüncü taraf kütüphane politikası: `docs/security.md`, "Dependencies".
 
-**Testli olanlar:** kural 1, 2 (`app` → `infra` yasağı), 3, 4 ve 5'in bir bölümü `internal/arch` içinde sınanır. Kural 6 ve 7 ile kural 2'nin geri kalanı
-(app'in başka paket içe aktarması) henüz testsizdir (backlog B-13). `http` paketlerinin Go paket adı stdlib ile karışmasın diye `idhttp` gibi önek alır;
+**Testli olanlar:** kural 1, 2 (`app` → `infra` yasağı), 3, 4, 6 ve 5'in bir bölümü `internal/arch` içinde sınanır. Kural 7 ile kural 2'nin geri kalanı
+(app'in başka paket içe aktarması) henüz testsizdir (backlog B-13). Kural 6 bir izin listesidir (`scorecardMayUse`): `scorecard`, başka modülün `app`
+paketinden yalnız listedeki adları kullanabilir. Sınırı: yalnız standart tiplerle yazılmış dar bir arayüz (ör. `Logout(ctx, string, string) error`)
+o paketten ad kullanmadığı için yakalanmaz; review'da bakılır. `http` paketlerinin Go paket adı stdlib ile karışmasın diye `idhttp` gibi önek alır;
 bütün yığını kuran uçtan uca testler katman dışında, `internal/<modül>/integration/` altında durur (kural 3 onları `http/` içinde yasaklar).
 
 ## Deliberately out of scope

@@ -57,6 +57,9 @@ type UserStore interface {
 	// IsForeignUser reports whether id belongs to a user of another organization than orgID. It only
 	// classifies a 404 for the audit event; the answer never reaches a client.
 	IsForeignUser(ctx context.Context, orgID, id string) (bool, error)
+	// HeaderFacts reads a user and the organization orgID inside that tenant. ErrNotFound when the
+	// user is not one of the organization's.
+	HeaderFacts(ctx context.Context, orgID, userID string) (HeaderView, error)
 }
 
 // ThrottleStore keeps per-e-mail failure counters; it digests the e-mail itself.

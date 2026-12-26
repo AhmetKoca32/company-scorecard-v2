@@ -284,3 +284,33 @@ func (e env) runtimePool(t *testing.T) *pgxpool.Pool {
 	t.Cleanup(p.Close)
 	return p
 }
+
+// Spec 0004, AC-5: the header facts are the organization's own. A user of another organization is not
+// found, and the time zone is read as stored (empty when none is set).
+func TestIntegrationHeaderFactsAreTenantBound(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	orgA, orgB := e.org(t), e.org(t)
+	a := e.user(t, orgA, "a@example.com", "h", domain.RoleSales)
+	b := e.user(t, orgB, "b@example.com", "h", domain.RoleOwner)
+	if _, err := e.pool.Exec(ctx, `update organizations set name = 'Beta', timezone = 'America/New_York' where id = $1`, orgB); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := e.st.HeaderFacts(ctx, orgA, a.ID); err != nil || h != (app.HeaderView{UserName: "Test User", Role: domain.RoleSales, OrganizationName: "Acme"}) {
+		t.Fatalf("A's header = %+v, %v", h, err)
+	}
+	if h, err := e.st.HeaderFacts(ctx, orgB, b.ID); err != nil || h != (app.HeaderView{UserName: "Test User", Role: domain.RoleOwner, OrganizationName: "Beta", TimeZone: "America/New_York"}) {
+		t.Fatalf("B's header = %+v, %v", h, err)
+	}
+	if h, err := e.st.HeaderFacts(ctx, orgA, b.ID); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("B's user from A: want ErrNotFound, got %+v, %v", h, err)
+	}
+	if _, err := e.st.HeaderFacts(ctx, "", a.ID); err == nil {
+		t.Fatal("without an organization nothing may be read")
+	}
+	for _, bad := range []string{"", strings.Repeat("x", 65)} {
+		if _, err := e.pool.Exec(ctx, `update organizations set timezone = $2 where id = $1`, orgA, bad); sqlState(err) != "23514" {
+			t.Errorf("a time zone of %d characters must be refused (23514), got %v", len(bad), err)
+		}
+	}
+}
