@@ -70,3 +70,4 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 ## Enforced by tooling
 `gofmt`, `go vet`, `golangci-lint`, `go build`, `govulncheck` (Go); `tsc --noEmit` (strict), ESLint, `npm audit` (web);
 yasak bağımlılıklar için mimari test (`docs/architecture.md`). Bunlar `scripts/check` içindedir (`scripts/check.conf`); review bunları yeniden tartışmaz.
+- İstek günlüğü satırını işleyiciden sonra düz yazmak: panikte satır kaybolur, destek kodu eşleşmez — satır `defer` içinde yazılır — 0004

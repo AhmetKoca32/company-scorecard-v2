@@ -115,3 +115,25 @@ func TestRequestLogCarriesTheResponseID(t *testing.T) {
 		t.Errorf("probes are not logged: %s", logs)
 	}
 }
+
+func TestRequestLogSurvivesAPanic(t *testing.T) {
+	logs := captureLog(t)
+	h := New(fakePinger{}, func(mux *http.ServeMux) {
+		mux.HandleFunc("GET /boom", func(http.ResponseWriter, *http.Request) { panic("boom") })
+	})
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/boom", nil)
+	req.Header.Set("X-Request-Id", "req-0a1b2c3d")
+	func() {
+		defer func() {
+			if got := recover(); got != "boom" {
+				t.Errorf("the panic must go on to net/http, got %v", got)
+			}
+		}()
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	for _, want := range []string{`"request_id":"req-0a1b2c3d"`, `"route":"GET /boom"`, `"status":500`} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("the line of a panicking request must carry %s: %s", want, logs)
+		}
+	}
+}

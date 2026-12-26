@@ -70,19 +70,27 @@ func requestID(clk clock.Clock, next http.Handler) http.Handler {
 		r = r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id))
 		rec := &statusRecorder{ResponseWriter: w}
 		start := clk.Now()
+		returned := false
+		// Deferred, so a panicking handler leaves its line too: the user is shown this id. The panic
+		// itself goes on to net/http, which logs it and drops the connection.
+		defer func() {
+			route := r.Pattern // the mux sets it on the request it was given
+			if route == "GET /readyz" {
+				return // probes would drown the log
+			}
+			if route == "" {
+				route = "unmatched"
+			}
+			if rec.status == 0 {
+				rec.status = http.StatusOK
+				if !returned {
+					rec.status = http.StatusInternalServerError
+				}
+			}
+			slog.InfoContext(r.Context(), "request", "request_id", id, "method", r.Method, "route", route,
+				"status", rec.status, "duration_ms", clk.Now().Sub(start).Milliseconds())
+		}()
 		next.ServeHTTP(rec, r)
-
-		route := r.Pattern // the mux sets it on the request it was given
-		if route == "GET /readyz" {
-			return // probes would drown the log
-		}
-		if route == "" {
-			route = "unmatched"
-		}
-		if rec.status == 0 {
-			rec.status = http.StatusOK
-		}
-		slog.InfoContext(r.Context(), "request", "request_id", id, "method", r.Method, "route", route,
-			"status", rec.status, "duration_ms", clk.Now().Sub(start).Milliseconds())
+		returned = true
 	})
 }
