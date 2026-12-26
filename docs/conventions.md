@@ -66,8 +66,9 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 - `time.LoadLocation("Local")` hata vermez, makinenin dilimini döndürür; `""` de UTC verir — ikisi de `domain.LocationOrDefault` içinde ayrıca ele alınır — 0004
 - Servis görüntüsünde saat dilimi veritabanı yoksa her kurum sessizce varsayılana düşer — `cmd/api` `time/tzdata` içe aktarır — 0004
 - Vitest varsayılanda `.css` içeriğini (`?raw` dahil) boş verir, düzen testi boş metinle yeşil kalabilir — `vite.config.ts` `test.css: true`, test ayrıca CSS'in dolu olduğunu doğrular — 0004
+- İstek günlüğü satırını işleyiciden sonra düz yazmak: panikte satır kaybolur, destek kodu eşleşmez — satır `defer` içinde yazılır — 0004
+- `useEffect` ile yazılan canlı bölge metni, eşzamanlı çizimde bölgeyle aynı anda doğar (ekran okuyucu duyurmayabilir) — metin zamanlayıcıyla yazılır, test `render` ile kurulur — 0004
 
 ## Enforced by tooling
 `gofmt`, `go vet`, `golangci-lint`, `go build`, `govulncheck` (Go); `tsc --noEmit` (strict), ESLint, `npm audit` (web);
 yasak bağımlılıklar için mimari test (`docs/architecture.md`). Bunlar `scripts/check` içindedir (`scripts/check.conf`); review bunları yeniden tartışmaz.
-- İstek günlüğü satırını işleyiciden sonra düz yazmak: panikte satır kaybolur, destek kodu eşleşmez — satır `defer` içinde yazılır — 0004
