@@ -23,6 +23,29 @@
 .q-skeleton { display: grid; gap: 14px; }
 .q-skeleton i { height: 48px; border-radius: 8px; background: var(--c-card-border); }
 
+/* Durum etiketi: renk süstür, durum adıyla yazılır. */
+.q-chip { display: inline-block; padding: 2px 10px; border: 1px solid var(--c-field-border); border-radius: 999px; background: var(--c-card); color: var(--c-text-muted); font-size: 14px; font-weight: 700; white-space: nowrap; }
+.q-chip-sent { border-color: var(--c-sent-bg); background: var(--c-sent-bg); color: var(--c-sent-text); }
+.q-chip-revising { border-color: var(--c-notice-border); background: var(--c-notice-bg); color: var(--c-notice-text); }
+.q-chip-won { border-color: var(--c-ok-border); background: var(--c-ok-bg); color: var(--c-ok-text); }
+.q-chip-lost { border-color: var(--c-error-border); background: var(--c-error-bg); color: var(--c-error-text); }
+.q-chip-abandoned { border-color: var(--c-disabled-bg); background: var(--c-disabled-bg); color: var(--c-on-disabled); }
+
+/* "Açık" ve "Sonuçlanan" */
+.q-views { margin-top: 6px; display: flex; gap: 24px; }
+.q-views a { min-height: 44px; padding: 0 4px; display: inline-flex; align-items: center; color: var(--c-band-text); font-weight: 600; text-decoration: none; }
+.q-views a[aria-current="page"] { color: var(--c-on-dark); font-weight: 700; box-shadow: inset 0 -3px 0 var(--c-mint); }
+.q-band :is(a, select):focus-visible { outline: 3px solid var(--c-on-dark); outline-offset: 2px; }
+
+/* Sonuçlanan görünümünün bandı */
+.q-period { display: flex; align-items: center; gap: 10px; }
+.q-period label { font-weight: 600; color: var(--c-band-text); }
+.q-period select { min-height: 46px; padding: 0 13px; border: 1px solid var(--c-field-border); border-radius: 7px; font: inherit; color: var(--c-text); background: var(--c-card); }
+.q-rates { margin-top: 20px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 20px 56px; }
+.q-rates > div + div { padding-left: 22px; border-left: 1px solid var(--c-band-line); }
+.q-part { margin-top: 4px; font-size: 30px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sc-shell .q-note { margin-top: 14px; font-size: 15px; color: var(--c-band-text); }
+
 /* Sığmayan tablo kartın içinde kayar, sayfa kaymaz. */
 .q-table { padding: 4px 10px 8px; overflow-x: auto; }
 .q-table:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; }
@@ -34,7 +57,9 @@
 .q-table :is(th, td):is(:nth-child(3), :last-child) { text-align: right; }
 .q-table td:nth-child(n + 3) { white-space: nowrap; }
 .q-table td:nth-child(3) { font-size: 18px; font-weight: 700; }
-.q-name { font-size: 17px; font-weight: 700; }
+.q-name { display: inline-block; padding: 4px 0; font-size: 17px; font-weight: 700; color: var(--c-accent); }
+.q-name:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; }
+.q-table.q-closed :is(th, td):last-child { text-align: left; }
 .q-late, .q-near { font-weight: 600; }
 .q-late { color: var(--c-late); }
 .q-near { color: var(--c-near); }
@@ -46,6 +71,51 @@
 .q-empty rect:nth-child(2) { fill: var(--c-empty-mid); }
 .q-empty rect:nth-child(3) { fill: var(--c-empty-high); }
 
+/* Teklif ayrıntısı */
+.q-back { min-height: 44px; display: inline-flex; align-items: center; color: var(--c-mint); font-weight: 600; text-decoration: none; }
+.sc-band .q-back { color: var(--c-mint); }
+.q-ghost { border-color: var(--c-band-text); background: none; color: var(--c-on-dark); }
+.sc-button.q-ghost:focus-visible { outline-color: var(--c-on-dark); }
+a.sc-button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.q-detail .q-top { align-items: flex-start; }
+.q-value { margin-top: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.q-amount { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.sc-shell .q-meta { margin-top: 4px; color: var(--c-band-text); }
+.q-meta b { font-weight: 600; color: var(--c-on-dark); }
+.sc-shell .q-heading { margin: 0; font-size: 20px; font-weight: 700; color: var(--c-text); }
+.q-heading:focus { outline: none; }
+.q-columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px; }
+.q-history { flex: 2.6 1 520px; padding: 20px 10px 8px; }
+.sc-shell .q-history h2 { margin: 0 14px 4px; font-size: 18px; }
+.q-scroll { overflow-x: auto; }
+.q-scroll:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; }
+.q-history table { width: 100%; min-width: 620px; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.q-history th { padding: 14px 14px 10px; text-align: left; font-size: 14px; font-weight: 600; color: var(--c-text-muted); white-space: nowrap; }
+.q-history td { padding: 12px 14px; border-top: 1px solid var(--c-card-border); vertical-align: top; }
+.q-history th:nth-child(4) { width: 34%; }
+.q-history td:nth-child(2) { font-size: 18px; font-weight: 700; white-space: nowrap; }
+.q-history td:nth-child(3) { white-space: nowrap; }
+.q-info { flex: 1 1 250px; }
+.sc-shell .q-info h2 { margin-bottom: 6px; font-size: 18px; }
+.q-info dl { margin: 0; }
+.q-info div { padding: 10px 0; }
+.q-info div + div { border-top: 1px solid var(--c-card-border); }
+.q-info dt { font-size: 14px; color: var(--c-text-muted); }
+.q-info dd { margin: 0; font-weight: 600; }
+
+/* Sonuç seçimi ve onay */
+.q-outcomes { min-width: 0; margin: 0; padding: 0; border: 0; }
+.q-outcomes legend { padding: 0 0 6px; font-size: 15px; font-weight: 600; }
+.q-choices { display: flex; flex-wrap: wrap; gap: 10px; }
+.q-choices label { flex: 1 1 160px; min-height: 46px; padding: 0 14px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--c-field-border); border-radius: 7px; font-weight: 600; }
+.q-choices input { width: 20px; height: 20px; margin: 0; accent-color: var(--c-accent); }
+.q-choices input:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; }
+.q-choices label.q-picked { padding: 0 13px; border: 2px solid var(--c-accent); }
+.q-choices label.q-off { background: var(--c-field-disabled); color: var(--c-text-muted); }
+.q-outcomes .q-error, .q-outcomes .sc-sub { margin-top: 10px; }
+.q-confirm { padding: 22px; border-radius: 9px; background: var(--c-panel); display: grid; gap: 6px; }
+.q-confirm p:first-child { font-size: 19px; font-weight: 700; }
+
 .q-form { max-width: 760px; margin: -40px 16px 24px; padding: 22px 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .q-customer { min-width: 0; margin: 0; padding: 22px; border: 0; border-radius: 9px; background: var(--c-panel); display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 /* float: başlık çerçeveye binmez, kutunun içinde durur. */
@@ -54,6 +124,9 @@
 .field select { min-height: 46px; width: 100%; padding: 0 13px; border: 1px solid var(--c-field-border); border-radius: 7px; font: inherit; color: var(--c-text); background: var(--c-card); }
 .field select[aria-invalid="true"] { border: 2px solid var(--c-field-border-error); padding: 0 12px; }
 .field select:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; }
+.field textarea { width: 100%; padding: 11px 13px; border: 1px solid var(--c-field-border); border-radius: 7px; font: inherit; color: var(--c-text); background: var(--c-card); resize: vertical; }
+.field textarea[aria-invalid="true"] { border: 2px solid var(--c-field-border-error); padding: 10px 12px; }
+.field textarea:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; }
 .q-optional { font-size: 15px; color: var(--c-text-muted); }
 .q-hint { font-size: 14px; color: var(--c-text-muted); }
 .q-error { font-size: 15px; font-weight: 600; color: var(--c-late); }
@@ -69,6 +142,9 @@
   .q-sum { font-size: 62px; line-height: 1.08; }
   /* Grafik yanına en dar geldiğinde (1170 px) toplama 341 px kalır; on iki hane de tek satıra sığar. */
   .q-sum.q-long { font-size: 44px; }
+  .q-rates .q-sum { font-size: 62px; }
+  .q-amount { font-size: 46px; }
+  .sc-band.q-detail h1 { min-height: 0; font-size: 26px; }
   .q-chart { flex: 1.1 1 480px; min-width: 0; }
   .q-chart ul { flex-wrap: nowrap; gap: 18px; }
   .q-chart li { flex-basis: 0; }

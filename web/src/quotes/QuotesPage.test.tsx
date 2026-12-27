@@ -48,6 +48,24 @@ describe("Teklif Hattı listesi", () => {
     ]);
   });
 
+  it("durum adıyla yazılır, son sürüm görünür, teklifin adı ayrıntıya götürür", async () => {
+    await showList({ quotes: [row({ status: "sent", rev: 1 }), row({ id: "b", title: "B", status: "revising", rev: 12 })] });
+    expect(cells().map((c) => [c[0], c[3]])).toEqual([
+      ["Depo Otomasyon SistemiTKF-2026-006 · R1", "Gönderildi"],
+      ["BTKF-2026-006 · R12", "Revizyonda"],
+    ]);
+    expect(screen.getByRole("link", { name: "B" })).toHaveAttribute("href", "#teklif/b");
+  });
+
+  it("iki görünüm vardır, açık olan seçilidir", async () => {
+    await showList();
+    const views = within(screen.getByRole("navigation", { name: "Görünüm" })).getAllByRole("link");
+    expect(views.map((l) => [l.textContent, l.getAttribute("href"), l.getAttribute("aria-current")])).toEqual([
+      ["Açık", "#teklif-hatti", "page"],
+      ["Sonuçlanan", "#teklif-hatti/sonuclanan", null],
+    ]);
+  });
+
   it("başlıkta toplam ve adet; üst bantta ad, rol ve şirket vardır", async () => {
     await showList();
     expect(screen.getByText("Açık teklif toplamı")).toBeInTheDocument();
@@ -139,6 +157,14 @@ describe("listenin durumları", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
+  it("açık teklif yokken sonuçlanan varsa bunu söyler", async () => {
+    show(() => ok(emptyList({ has_closed: true })));
+    expect(await screen.findByRole("heading", { name: "Açık teklif yok" })).toBeInTheDocument();
+    expect(screen.getByText("Kapanan teklifler “Sonuçlanan” görünümündedir.")).toBeInTheDocument();
+    expect(screen.queryByText("Henüz teklif yok")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Yeni Teklif" })).toBeInTheDocument();
+  });
+
   it("veri gelene dek yükleniyor durumunu gösterir ve duyurur", async () => {
     let answer: (r: Response) => void = () => undefined;
     show(() => new Promise((r) => (answer = r)));
@@ -190,7 +216,10 @@ describe("listenin durumları", () => {
       screen.getByRole("link", { name: "Teklif Hattı" }),
       screen.getByRole("button", { name: "Çıkış" }),
       screen.getByRole("button", { name: "+ Yeni Teklif" }),
+      screen.getByRole("link", { name: "Açık" }),
+      screen.getByRole("link", { name: "Sonuçlanan" }),
       screen.getByRole("region", { name: "Teklif Hattı" }), // dar ekranda kayan tablo
+      ...quoteList().quotes.map((q) => screen.getByRole("link", { name: q.title })),
     ];
     for (const el of order) {
       await user.tab();

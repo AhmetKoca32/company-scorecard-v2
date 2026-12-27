@@ -48,6 +48,9 @@ export const colors = {
   okBg: "#e4f2ec",
   okBorder: "#8cc4ae",
   okText: "#0f4c3e",
+  // "Gönderildi" etiketi; öteki durumlar yukarıdaki renkleri kullanır
+  sentBg: "#e2edf7",
+  sentText: "#1d4a73",
   disabledBg: "#cbd8d4",
   onDisabled: "#334b48",
 } as const;
@@ -80,6 +83,7 @@ export const textPairs: ReadonlyArray<readonly [ColorName, ColorName]> = [
   ["textMuted", "panel"],
   ["late", "panel"],
   ["okText", "okBg"],
+  ["sentText", "sentBg"],
 ];
 
 export function applyTheme(root: HTMLElement): void {

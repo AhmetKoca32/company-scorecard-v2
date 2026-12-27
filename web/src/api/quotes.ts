@@ -28,12 +28,15 @@ export interface QuoteRef {
   number: string;
 }
 
+export const openStatuses = ["draft", "sent", "revising"] as const;
+export type OpenStatus = (typeof openStatuses)[number];
+
 export interface QuoteRow extends QuoteRef {
   rev: number;
   title: string;
   customer: string;
   amount_kurus: number;
-  status: "draft";
+  status: OpenStatus;
   valid_until: string;
   /** Son geçerlilik gününe kalan gün; geçmişse eksi. Yaş ile birlikte kurumun takvimindedir. */
   days_left: number;
@@ -44,15 +47,27 @@ export interface QuoteRow extends QuoteRef {
 export const expiryGroups = ["expired", "within_7", "from_8_to_14", "from_15"] as const;
 export type ExpiryGroup = (typeof expiryGroups)[number];
 
-export interface QuoteList extends Total {
+/** Her ekranın üst bandı. */
+export interface Viewer {
   user: { name: string; role: string };
   organization: { name: string };
-  /** Kullanıcı yalnız kendi açtıklarını görüyor. */
-  own_only: boolean;
-  may_open: boolean;
+}
+
+/** Teklif ve revizyon formunun tarihleri, kurumun takviminden. */
+export interface FormDates {
   today: string;
   default_valid_until: string;
   last_valid_until: string;
+  /** Yanıt hazırlanırken kurumun gününün bitmesine kalan süre. */
+  day_ends_in_seconds: number;
+}
+
+export interface QuoteList extends Total, Viewer, FormDates {
+  /** Kullanıcı yalnız kendi açtıklarını görüyor. */
+  own_only: boolean;
+  may_open: boolean;
+  /** Kullanıcının görebildiği sonuçlanmış teklif var. */
+  has_closed: boolean;
   expiry: Array<Total & { group: ExpiryGroup }>;
   quotes: QuoteRow[];
 }
@@ -70,16 +85,25 @@ export type SaveResult<Input, Saved> =
 export type SaveQuoteResult = SaveResult<QuoteInput, QuoteRef>;
 export type SaveCustomerResult = SaveResult<CustomerInput, Customer> | { kind: "exists"; saved: Customer };
 
-const text = (v: unknown) => typeof v === "string";
-const integer = (v: unknown) => Number.isSafeInteger(v);
-const date = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+/**
+ * Tarihler alındıktan sonra kurumun günü bitti mi? askedAt, isteğin gönderildiği andaki Date.now()'dır:
+ * zamanlayıcı ve performance.now() uyuyan bilgisayarda durur. Saat geri alınmışsa süre bilinemez, bitmiş sayılır.
+ */
+export function dayPassed(askedAt: number, dates: FormDates): boolean {
+  const gone = Date.now() - askedAt;
+  return gone < 0 || gone >= dates.day_ends_in_seconds * 1000;
+}
+
+export const text = (v: unknown) => typeof v === "string";
+export const integer = (v: unknown) => Number.isSafeInteger(v);
+export const date = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 function isCustomer(v: unknown): v is Customer {
   const c = v as Partial<Customer> | null | undefined;
   return text(c?.id) && text(c?.title);
 }
 
-function isQuoteRef(v: unknown): v is QuoteRef {
+export function isQuoteRef(v: unknown): v is QuoteRef {
   const q = v as Partial<QuoteRef> | null | undefined;
   return text(q?.id) && text(q?.number);
 }
@@ -92,24 +116,31 @@ function isRow(v: unknown): v is QuoteRow {
     text(q?.title) &&
     text(q?.customer) &&
     integer(q?.amount_kurus) &&
-    q?.status === "draft" &&
-    date(q.valid_until) &&
-    integer(q.days_left) &&
-    integer(q.age_days)
+    openStatuses.some((s) => s === q?.status) &&
+    date(q?.valid_until) &&
+    integer(q?.days_left) &&
+    integer(q?.age_days)
   );
+}
+
+export function isViewer(v: unknown): v is Viewer {
+  const w = v as Partial<Viewer> | null | undefined;
+  return text(w?.user?.name) && text(w?.user?.role) && text(w?.organization?.name);
+}
+
+export function isFormDates(v: unknown): v is FormDates {
+  const d = v as Partial<FormDates> | null | undefined;
+  return date(d?.today) && date(d?.default_valid_until) && date(d?.last_valid_until) && integer(d?.day_ends_in_seconds);
 }
 
 function isList(v: unknown): v is QuoteList {
   const l = v as Partial<QuoteList> | null;
   return (
-    text(l?.user?.name) &&
-    text(l?.user?.role) &&
-    text(l?.organization?.name) &&
+    isViewer(v) &&
+    isFormDates(v) &&
     typeof l?.own_only === "boolean" &&
     typeof l.may_open === "boolean" &&
-    date(l.today) &&
-    date(l.default_valid_until) &&
-    date(l.last_valid_until) &&
+    typeof l.has_closed === "boolean" &&
     Array.isArray(l.expiry) &&
     l.expiry.length === expiryGroups.length &&
     l.expiry.every((g, i) => isTotal(g) && g.group === expiryGroups[i]) &&
@@ -135,14 +166,14 @@ export function loadCustomers(): Promise<{ kind: "ok"; customers: Customer[] } |
   });
 }
 
-interface Problem {
+export interface Problem {
   type?: unknown;
   errors?: unknown;
   customer?: unknown;
   quote?: unknown;
 }
 
-function fieldErrors<T>(problem: Problem, fields: ReadonlyArray<Field<T>>): FieldErrors<T> | null {
+export function fieldErrors<T>(problem: Problem, fields: ReadonlyArray<Field<T>>): FieldErrors<T> | null {
   if (!Array.isArray(problem.errors) || problem.errors.length === 0) return null;
   const out: FieldErrors<T> = {};
   for (const e of problem.errors as Array<{ field?: unknown; code?: unknown } | null>) {

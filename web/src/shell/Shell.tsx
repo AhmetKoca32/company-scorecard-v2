@@ -38,7 +38,8 @@ export default function Shell({ screen, title, who, announcement, onSignOut, onH
     return () => clearTimeout(timer);
   }, [announcement]);
 
-  const current = (s: Screen) => (s === screen ? "page" : undefined);
+  // Teklif ayrıntısı Teklif Hattı'nın içindedir.
+  const current = (s: Screen) => (s === screen || (s === "teklif-hatti" && screen === "teklif") ? "page" : undefined);
   const home = (s: Screen) => (e: MouseEvent) => {
     // Yeni sekmede açma bu sekmedeki formu kapatmasın.
     if (s === screen && !e.metaKey && !e.ctrlKey && !e.shiftKey) onHome?.();
