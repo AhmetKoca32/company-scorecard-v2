@@ -52,7 +52,7 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 ## Known traps
 - Eski döngü değişkeni semantiği — `go.mod` en az `go 1.24` — bootstrap
 - `time.Now()` doğrudan çağrısı — `Clock` arayüzü; gecikme/dönem/token süresi testleri deterministik olur — bootstrap
-- `float` ile para hesabı — `int64` minör birim; eşit taksitte artan kuruş deterministik dağıtılır, toplam sözleşme tutarına eşit kalır (`rapid` ile kanıtlanır) — bootstrap
+- `float` ile para hesabı — `int64` minör birim; eşit taksitte artan kuruş deterministik dağıtılır, toplam sözleşme tutarına eşit kalır (mülk testiyle kanıtlanır) — bootstrap
 - Havuzdaki bağlantıda kalan `app.tenant_id` (RLS yanlış kiracıyı gösterir) — her işlemde `set_config(…, true)` (işlem yerel; `tenant.WithTx`), kalıcı `SET`/`set_config(…, false)` asla — bootstrap
 - Boş liste `null` serileşir ve önyüzü kırar — API'de boş liste `[]` döner — bootstrap
 - İstek bitince açık kalan sorgu/önbellek yazımı — her dış çağrı `ctx` ve zaman aşımıyla — bootstrap
@@ -70,11 +70,17 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 - `tenant.WithTx` hata dönünce geri alır: kalıcı olması gereken karar (ör. yeniden kullanılan yenileme belirteci için oturum iptali) `fn`'den nil dönüp sentinel'i sonuçta taşır, yoksa iptal geri alınır — 0003
 - `identity_is_foreign_user`'da `IS DISTINCT FROM`: bağlamsız çağrıda her kullanıcı yabancı sayılır ve sahte `cross_tenant_access` olayı yazılır — `<>` kullanılır, bağlamsız çağrı `false` döner (testli) — 0003
 - Rol üyeliğini `pg_has_role(…, 'USAGE')` ile denetlemek: NOINHERIT üyeliği kaçırır ve rol `SET ROLE` ile sahibe geçer — `'MEMBER'` kullanılır — 0003
-- `time.LoadLocation("Local")` hata vermez, makinenin dilimini döndürür; `""` de UTC verir — ikisi de `domain.LocationOrDefault` içinde ayrıca ele alınır — 0004
+- `time.LoadLocation("Local")` hata vermez, makinenin dilimini döndürür; `""` de UTC verir — ikisi de `orgtime.LocationOrDefault` içinde ayrıca ele alınır — 0004
 - Servis görüntüsünde saat dilimi veritabanı yoksa her kurum sessizce varsayılana düşer — `cmd/api` `time/tzdata` içe aktarır — 0004
 - Vitest varsayılanda `.css` içeriğini (`?raw` dahil) boş verir, düzen testi boş metinle yeşil kalabilir — `vite.config.ts` `test.css: true`, test ayrıca CSS'in dolu olduğunu doğrular — 0004
 - İstek günlüğü satırını işleyiciden sonra düz yazmak: panikte satır kaybolur, destek kodu eşleşmez — satır `defer` içinde yazılır — 0004
 - `useEffect` ile yazılan canlı bölge metni, eşzamanlı çizimde bölgeyle aynı anda doğar (ekran okuyucu duyurmayabilir) — metin zamanlayıcıyla yazılır, test `render` ile kurulur — 0004
+
+- `cases.Fold()` Türkçe metni eşitlemez: IŞIK → `işik`, ışık → `ışık`, İZMİR → `i̇zmi̇r` — müşteri unvanı `quotes/infra/titlekey.go`'daki anahtarla karşılaştırılır (NFKC, dört i tek harf, U+0307 atılır) — 0005
+- Tekil yabancı anahtar başka kurumun satırını kabul eder: denetim RLS'siz çalışır — kiracı tabloları arasında anahtar `(organization_id, …)` — 0005
+- `toFixed` ile para yuvarlama: `(1.855).toFixed(2)` "1.85" verir — tutar yalnız `web/src/money.ts`'te, tam sayıyla yazılır — 0005
+- `TKF-…` metniyle sıralama 1000'i 999'un altına koyar, UUID v7 aynı milisaniyede rastgeledir — sıra `created_at, year, seq` — 0005
+- Gerçek rakam boş "—"den geniştir: dört sayılı satır 3+1 bölünebilir — en uzun tutarla ("₺1.250,00M") tarayıcıda ölçülür, jsdom düzeni göstermez — 0005
 
 ## Enforced by tooling
 `gofmt`, `go vet`, `golangci-lint`, `go build`, `govulncheck` (Go); `tsc --noEmit` (strict), ESLint, `npm audit` (web);

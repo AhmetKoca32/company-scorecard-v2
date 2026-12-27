@@ -25,20 +25,25 @@
   iki sekme aynı anda yenilerse ikincisi "yeniden kullanım" sayılıp oturumu iptal ettirebilir (B-19). (b) Çıkış sunucuya ulaşmazsa oturum ve `HttpOnly`
   çerez kalır; giriş ekranında uyarı ve "Tekrar dene" çıkar, kullanıcı bunu geçip sayfayı yenilerse oturum geri gelir.
 - **Yetki:** varsayılan reddet (default-deny). RBAC matrisi (sahip / satış / finans / görüntüleyici) application pipeline'ında
-  zorunlu; her hücre testlidir. Satış yalnızca kendi tekliflerini yazar.
+  zorunlu; her hücre testlidir. Satış yalnızca kendi tekliflerini yazar ve görür; karnedeki toplam dört rolde de kurumun tamamıdır.
+  Rol her istekte veritabanından okunur: rolü düşürülen kullanıcı eski oturumuyla (ve eski tekrar anahtarıyla) 403 alır.
 - **Tenant izolasyonu:** `tenant_id` + zorunlu tenant koşulu + PostgreSQL RLS (`set_config(…, true)`, işlem yerel); başka kiracının kaydı **404**
   ([ADR 0004](decisions/0004-rls-two-role-model.md)). Şirket bağlamı yalnız oturumdan türetilir, istemci (gövde, başlık, sorgu) değiştiremez.
-  Çalışma zamanı rolü sahip ya da süper kullanıcı değildir ve `api` başlarken denetlenir; **sahip rol üretimde süper kullanıcı olmamalı**.
+  Kiracı tabloları arasındaki yabancı anahtar `(organization_id, …)` birleşiktir: PostgreSQL yabancı anahtarı RLS'siz denetler, tekil anahtar başka kurumun
+  satırını kabul ederdi. Çalışma zamanı rolü sahip ya da süper kullanıcı değildir ve `api` başlarken denetlenir (rol, `users`, `organizations`, `customers`, `quotes`, `quote_revisions`, `quote_counters`:
+  RLS açık, politika var, tablonun sahibi değil; kiracı tablosu eklenince `guardedTables` listesi de büyür); **sahip rol üretimde süper kullanıcı olmamalı**.
   `users` ve `organizations` RLS altındadır; çalışma rolü `organizations`'ın yalnız `id`, `name`, `timezone` sütunlarını, yalnız kendi satırında okur
   ([ADR 0005](decisions/0005-scorecard-identity-port.md)). RLS'in **iki** belgelenmiş istisnası vardır, ikisi de `SECURITY DEFINER`: giriş e-posta araması ve 404'ü sınıflandıran `identity_is_foreign_user`.
   Yetki ihlali denemesi (başka kurumun kaydı) `cross_tenant_access` olayı olarak yazılır (aktör, hedef, zaman); olay bloklamayan sınırlı bir
   kuyruktan yazılır, bu yüzden süreç çökerse ya da kuyruk taşarsa kaybolabilir (sayılır ve günlüğe yazılır). Kuyruk işçisi çalışma havuzunu
   paylaşır: çok sayıda yabancı kimlik göndererek havuz rekabeti yaratmak genel gecikme olarak görünebilir, bir kimliğin varlığına bağlanamaz.
+  Kurumda bulunmayan müşteriyle teklif denemesi `unknown_customer_ref` olayını yazar (aktör, istenen kimlik, zaman). Kimliğin başka kurumun mu yoksa hiç yok mu olduğu
+  ayrılmaz (üçüncü bir RLS istisnası gerekirdi): ikisi de aynı 404'ü, aynı gövdeyi ve aynı olayı alır.
 - **Public teklif bağlantısı:** `crypto/rand` ile ≥128 bit token; veritabanında yalnızca **SHA-256 özeti**; varsayılan 21 gün geçerli, tek teklife bağlı.
   Görüntüleme ve onay IP + zaman damgasıyla EventLog'a yazılır; onaydan sonra tutar/revizyon özeti değiştirilemez.
-- **Rate limit:** public uçlarda IP + token bazlı, login'de brute force eşiği, iç API'de kullanıcı bazlı; aşımda 429. Eşikler yapılandırmadadır, pilotta kalibre edilir.
+- **Rate limit:** public uçlarda IP + token bazlı, login'de brute force eşiği, iç API'de kullanıcı bazlı; aşımda 429. Müşteri ekleme ve teklif açma kullanıcı başına ortak dakikalık sınırı paylaşır (`QUOTE_WRITE_RATE_PER_MINUTE`, varsayılan 30). Eşikler yapılandırmadadır, pilotta kalibre edilir.
 - **Güvenlik olayları** (başarısız giriş, yetki ihlali denemesi, public anomali) EventLog'a ve telemetriye yazılır. EventLog'a e-posta düz yazılmaz:
-  `HMAC-SHA256(LOG_HMAC_KEY, normalize(e-posta))` ilk 16 bayt; EventLog yalnız eklenir (veritabanı tetikleyicisi güncelleme/silmeyi reddeder).
+  `HMAC-SHA256(LOG_HMAC_KEY, normalize(e-posta))` ilk 16 bayt; EventLog yalnız eklenir (veritabanı tetikleyicisi güncelleme/silmeyi reddeder). `quote_revisions` de öyledir (`truncate` dahil).
 - **Parola:** Argon2id (64 MiB, 3 tur, 2 iş parçacığı; eşzamanlı özet sayısı sınırlı). En az 12 karakter; parola yalnız stdin'den alınır (`cmd/setup`), argümanla verilmez.
 - **Güvenilen vekil:** `X-Forwarded-For` yalnız `TRUSTED_PROXY_CIDRS` içindeki eşten kabul edilir; hız sınırı IP anahtarı buna göre çözülür.
 

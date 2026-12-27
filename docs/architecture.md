@@ -17,13 +17,13 @@ OpenTelemetry + Grafana · k6 · Docker Compose (yerel ve test altyapısı).
 | Module | Single responsibility | Owns |
 |---|---|---|
 | `identity` | Kurum, kullanıcı, rol, oturum, tenant çözümleme | Organization, User, oturum/token |
-| `quotes` | Teklif yaşam döngüsü, revizyon zinciri, kazanma | Customer, Quote, QuoteRevision |
+| `quotes` | Müşteri kartı, teklif yaşam döngüsü, revizyon zinciri, kazanma (bugün: müşteri ekleme, teklif açma, açık teklif listesi ve toplamı) | Customer, Quote, QuoteRevision, teklif sayacı |
 | `jobs` | İş, gelir planı satırları, tahsilat | Job, RevenueLine |
 | `expenses` | Gider ve tekrar kuralı | Expense |
 | `targets` | Hedef ve değişiklik tarihçesi | Target |
 | `scorecard` | Karne okuma modeli + Redis önbelleği (yalnız okur) | — (görünümler) |
 | `publicquote` | Token'lı anonim teklif görüntüleme/onay yüzeyi | Public token (özet), onay kaydı |
-| `platform` | Ortak altyapı: db, telemetry, eventlog, ratelimit, config | EventLog |
+| `platform` | Ortak altyapı: db, telemetry, eventlog, ratelimit, config, orgtime (kurumun saat dilimi) | EventLog |
 | `web/` | React uygulaması (6 ekran + public onay sayfası) | — |
 
 Dizin düzeni: `cmd/api/` · `internal/<modül>/{domain,app,infra,http}/` · `web/`.
@@ -40,6 +40,13 @@ Dizin düzeni: `cmd/api/` · `internal/<modül>/{domain,app,infra,http}/` · `we
   (işlem başına `set_config('app.tenant_id', …, true)`, yalnız `tenant.WithTx`/`tenant.Bind` ile; değer oturumdan gelir). Başka kiracının
   kaydı **404** döner. İki rol: sahip (`scorecard`, migrasyon ve `setup`) ve çalışma zamanı (`scorecard_app`, RLS onu bağlar);
   `api` yanlış rolle başlamaz ([ADR 0004](decisions/0004-rls-two-role-model.md)).
+
+- **Yazan komut ile olay kaydı aynı işlemdedir:** iş olayı (ör. `quote_opened`) `eventlog.AppendTx` ile komutun işleminde yazılır; olay yazılamazsa kayıt da
+  olmaz. Reddedilen denemelerin olayı ayrı yazılır (`eventlog.Append`).
+- Karnenin rakamı rolden bağımsız kurum toplamıdır (`quotes/app.Service.OpenTotal`); kullanıcının rolüne göre süzülen liste karneye bağlanmaz.
+- Kiracı tabloları arasındaki yabancı anahtarlar birleşiktir ve yazan istekler tekrar anahtarı taşır ([ADR 0006](decisions/0006-quote-number-and-retry-key.md)).
+- `web/`: ekran adresteki `#` değerinden seçilir (`web/src/shell/route.ts`), yönlendirme kütüphanesi yoktur; menü ve üst bant `web/src/shell/Shell.tsx`'tedir. Rol yalnız
+  menüyü belirler, yetki sunucudadır. "Bugün", kalan gün, toplam ve gruplar sunucuda hesaplanır; web yalnız yazar.
 
 ## Forbidden dependencies (make them testable)
 Her madde `scripts/check` içindeki mimari testle (`internal/arch`) doğrulanır; ihlal check'i kırar.
