@@ -82,7 +82,8 @@ func TestScorecardOnlyReads(t *testing.T) {
 		{"a dot import", "import . \"" + id + "\"\nvar _ HeaderView", "app.. "},
 		{"the open total of quotes", "import \"" + modulePath + "/internal/quotes/app\"\nvar _ app.OpenTotal", ""},
 		{"a command of quotes", "import \"" + modulePath + "/internal/quotes/app\"\nvar _ app.OpenQuoteInput", "quotes/app.OpenQuoteInput"},
-		{"a module with no list", "import \"" + modulePath + "/internal/quotes/app\"\nvar _ app.Quote", "quotes/app.Quote"},
+		{"a name of quotes not on its list", "import \"" + modulePath + "/internal/quotes/app\"\nvar _ app.Quote", "quotes/app.Quote"},
+		{"a module with no list", "import \"" + modulePath + "/internal/jobs/app\"\nvar _ app.Worker", "jobs/app.Worker"},
 	} {
 		root := t.TempDir()
 		write(t, root, "internal/scorecard/infra/a.go", "package infra\n"+c.src+"\n")
