@@ -62,15 +62,19 @@ func TestCustomerValidation(t *testing.T) {
 		"NUL in the title":      {CustomerFields{Title: "A\x00B"}, "title:invalid"},
 		"control in the phone":  {CustomerFields{Title: "A", Phone: "1\x1b2"}, "phone:invalid"},
 		"control in a tag":      {CustomerFields{Title: "A", Tags: []string{"a\x07"}}, "tags:invalid"},
+		"title of U+200B":       {CustomerFields{Title: "\u200b"}, "title:required"},
+		"title of U+3164":       {CustomerFields{Title: "\u3164 \u200d"}, "title:required"},
+		"title of braille":      {CustomerFields{Title: "\u2800"}, "title:required"},
+		"a joiner in an emoji":  {CustomerFields{Title: "👩\u200d🔧 Usta"}, ""},
 		"several at once":       {CustomerFields{Email: "x"}, "title:required email:invalid"},
 	} {
 		if got := codes(t, c.in.Normalized().Validate()); got != c.want {
 			t.Errorf("%s: got %q, want %q", name, got, c.want)
 		}
 	}
-	got := CustomerFields{Title: "  Aras\tKargo\r\n ", Tags: []string{" izmir ", "", "izmir", "lojistik"}}.Normalized()
+	got := CustomerFields{Title: "\ufeff  Aras\tKar\u200bgo\r\n \u2060", Tags: []string{" izmir ", "", "\u3164", "izmir\u200b", "lojistik"}}.Normalized()
 	if !got.Equal(CustomerFields{Title: "Aras Kargo", Tags: []string{"izmir", "lojistik"}}) {
-		t.Errorf("a tab becomes a space, ends are trimmed, empty and repeated tags go: %+v", got)
+		t.Errorf("a tab becomes a space, ends are trimmed, zero-width characters, empty and repeated tags go: %+v", got)
 	}
 }
 
@@ -86,6 +90,7 @@ func TestQuoteValidation(t *testing.T) {
 		"no title":        {func(q *QuoteFields) { q.Title = " " }, "title:required"},
 		"title of 200":    {func(q *QuoteFields) { q.Title = strings.Repeat("ğ", 200) }, ""},
 		"title of 201":    {func(q *QuoteFields) { q.Title = strings.Repeat("ğ", 201) }, "title:too_long"},
+		"title of U+200B": {func(q *QuoteFields) { q.Title = "\u200b \ufeff" }, "title:required"},
 		"NUL in title":    {func(q *QuoteFields) { q.Title = "a\x00" }, "title:invalid"},
 		"amount 0":        {func(q *QuoteFields) { q.Amount = 0 }, "amount_kurus:out_of_range"},
 		"amount below 0":  {func(q *QuoteFields) { q.Amount = -Lira }, "amount_kurus:out_of_range"},
@@ -103,6 +108,9 @@ func TestQuoteValidation(t *testing.T) {
 		if got := codes(t, q.Normalized().Validate(today)); got != c.want {
 			t.Errorf("%s: got %q, want %q", name, got, c.want)
 		}
+	}
+	if got := (CustomerFields{Title: "👩\u200d🔧"}).Normalized().Title; got != "👩\u200d🔧" {
+		t.Errorf("a joiner carries meaning and stays, got %q", got)
 	}
 	if got := good.Normalized().Title; got != "Depo yazılımı" {
 		t.Errorf("a pasted tab becomes a space, got %q", got)

@@ -75,6 +75,7 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 - Vitest varsayılanda `.css` içeriğini (`?raw` dahil) boş verir, düzen testi boş metinle yeşil kalabilir — `vite.config.ts` `test.css: true`, test ayrıca CSS'in dolu olduğunu doğrular — 0004
 - İstek günlüğü satırını işleyiciden sonra düz yazmak: panikte satır kaybolur, destek kodu eşleşmez — satır `defer` içinde yazılır — 0004
 - `useEffect` ile yazılan canlı bölge metni, eşzamanlı çizimde bölgeyle aynı anda doğar (ekran okuyucu duyurmayabilir) — metin zamanlayıcıyla yazılır, test `render` ile kurulur — 0004
+- `unicode.IsControl` ve `strings.TrimSpace` sıfır genişlikli karakterleri (U+200B, U+FEFF) görmez: boş görünen metin "zorunlu" denetimini geçer, aynı unvan iki kez kaydolur — `quotes/domain/text.go` `clean` onları atar, zorunlu alan görünür karakter ister, unvan anahtarı `Invisible` olanları saymaz — 0005
 
 - `cases.Fold()` Türkçe metni eşitlemez: IŞIK → `işik`, ışık → `ışık`, İZMİR → `i̇zmi̇r` — müşteri unvanı `quotes/infra/titlekey.go`'daki anahtarla karşılaştırılır (NFKC, dört i tek harf, U+0307 atılır) — 0005
 - Tekil yabancı anahtar başka kurumun satırını kabul eder: denetim RLS'siz çalışır — kiracı tabloları arasında anahtar `(organization_id, …)` — 0005

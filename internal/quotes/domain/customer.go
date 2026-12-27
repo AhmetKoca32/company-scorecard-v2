@@ -32,7 +32,7 @@ type Customer struct {
 func (c CustomerFields) Normalized() CustomerFields {
 	tags := []string{}
 	for _, t := range c.Tags {
-		if t = clean(t); t != "" && !slices.Contains(tags, t) {
+		if t = clean(t); !blank(t) && !slices.Contains(tags, t) {
 			tags = append(tags, t)
 		}
 	}

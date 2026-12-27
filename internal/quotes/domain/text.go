@@ -45,15 +45,28 @@ func (v *ValidationError) add(field, code string) {
 	}
 }
 
-// clean turns tabs and line breaks, which a paste from a spreadsheet brings, into spaces and trims.
-func clean(s string) string {
-	return strings.TrimSpace(strings.NewReplacer("\r\n", " ", "\t", " ", "\n", " ", "\r", " ").Replace(s))
+// pasted turns tabs and line breaks, which a paste from a spreadsheet brings, into spaces and drops the
+// zero-width characters a paste from the web brings. The joiners stay: some scripts and emoji need them.
+var pasted = strings.NewReplacer("\r\n", " ", "\t", " ", "\n", " ", "\r", " ", "\u200b", "", "\u2060", "", "\ufeff", "")
+
+// clean returns a text as it is stored: without what a paste brings, and trimmed.
+func clean(s string) string { return strings.TrimSpace(pasted.Replace(s)) }
+
+// Invisible reports whether a character draws nothing by itself. strings.TrimSpace and
+// unicode.IsControl know none of these; U+2800 is the empty braille pattern.
+func Invisible(r rune) bool {
+	return r == '\u2800' || unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+// blank reports whether a text shows nothing.
+func blank(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsSpace(r) && !Invisible(r) })
 }
 
 // checkText returns the code of the first rule a cleaned text breaks, or "".
 func checkText(s string, required bool, maxLen int) string {
 	switch {
-	case s == "" && required:
+	case required && blank(s):
 		return CodeRequired
 	case strings.ContainsFunc(s, unicode.IsControl) || !utf8.ValidString(s):
 		return CodeInvalid

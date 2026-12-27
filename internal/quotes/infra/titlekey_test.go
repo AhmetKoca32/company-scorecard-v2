@@ -14,6 +14,7 @@ func TestTitleKey(t *testing.T) {
 		{"LIMITED", "Limited", "limıted"},
 		{"Çağrı A.Ş.", "ÇAĞRI a.ş.", "C\u0327ag\u0306rı A.S\u0327."},
 		{"Straße", "STRASSE"},
+		{"Aras", "Aras\u200b", "\ufeffAras", "Ar\u200das", "Aras\u200e", "Ar\u00adas", "Aras \u3164", "Aras\u2800"},
 	} {
 		for _, s := range same[1:] {
 			if !bytes.Equal(k.Key(same[0]), k.Key(s)) {

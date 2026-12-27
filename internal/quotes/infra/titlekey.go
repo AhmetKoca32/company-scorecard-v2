@@ -8,9 +8,12 @@ import (
 
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/quotes/domain"
 )
 
 // TitleKeys folds customer titles so that two spellings of one title give one key.
+// Characters that draw nothing do not count: nobody could tell the two customers apart.
 type TitleKeys struct{}
 
 // dotless puts the four Turkish i letters on one: Unicode case folding alone keeps "IŞIK" and "ışık",
@@ -19,7 +22,13 @@ type TitleKeys struct{}
 var dotless = strings.NewReplacer("I", "i", "ı", "i", "İ", "i")
 
 func fold(title string) string {
-	s := strings.Join(strings.Fields(norm.NFKC.String(title)), " ")
+	seen := strings.Map(func(r rune) rune {
+		if domain.Invisible(r) {
+			return -1
+		}
+		return r
+	}, title)
+	s := strings.Join(strings.Fields(norm.NFKC.String(seen)), " ")
 	s = strings.ReplaceAll(dotless.Replace(s), "i\u0307", "i") // a combining dot changes nothing on an i
 	return cases.Fold().String(s)
 }
