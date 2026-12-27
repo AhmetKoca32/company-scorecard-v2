@@ -92,3 +92,5 @@ fix-2 lands here with `Deferred by: auto`). Nothing lands here without that deci
   — Recommendation: after spec 0007 merges, and again after the next product spec merges, sum the tokens of the session logs at the API list price (an estimate, not an invoice) and show the human the cost per spec and per criterion (0004: 11, 0005: 16, 0007: 25 criteria); specs 0001–0003 ran on another model and are not compared
   — Rollback: every escaped bug that one of these rules let through is reported with the proposal to remove the rule; removing the session boundary or the reuse of recorded breaks needs a new ADR that supersedes ADR 0007
   — Deferred by: AhmetKoca32, 2026-12-27, accepted with the 0008 spec and plan
+- **B-34** — `.env.example` does not say that `API_PORT` also sets the target of the web dev proxy — Source: spec 0009, plan check round 1 (I-2) 2026-12-27 — Severity: Info (local development only; `docs/working-rules.md`, section 5, says it)
+  — Recommendation: add one comment line above `API_PORT` in the first change that touches `.env.example` after specs 0007 and 0009 are merged — Deferred by: auto, 2026-12-27, spec 0007 changes the same file
