@@ -1,6 +1,6 @@
 # Spec 0008 — Spec başına token maliyetini düşürmek
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0008-plan.md`
 - Self-critique: done
@@ -64,32 +64,32 @@ none — no user interface
   uyarlanması (bu iş birleşince 0007 dalında yapılır ve plan yeniden onaya gelir).
 
 ## Acceptance criteria
-- [ ] AC-1 — Belgeler, plan onayından sonra ajanın durduğunu, hazır mesaj verdiğini ve insanın açık isteğiyle aynı oturumda sürebileceğini yazar;
+- [x] AC-1 — Belgeler, plan onayından sonra ajanın durduğunu, hazır mesaj verdiğini ve insanın açık isteğiyle aynı oturumda sürebileceğini yazar;
   hiçbir belge lite modda bununla çelişmez.
-- [ ] AC-2 — Belgeler, sonraki adımı etkileyen sohbet kararlarının oturum bitmeden spec'e ya da plana yazılmasını ister.
-- [ ] AC-3 — Belgeler, kanıt sayılan bozmayı VERIFY'ın yaptığını ve yapımın bozmaları toplu olarak koşmadığını yazar.
-- [ ] AC-4 — Bozma kaydının dört alanı (kriter, bozma, kırılan test, commit) belgede tanımlıdır ve bir örnek satırı vardır.
-- [ ] AC-5 — Yinelemeyi gerektiren dört durum belgede eksiksiz yazar; kurum izolasyonu ve erişim kontrolü her VERIFY turunda yinelenir.
-- [ ] AC-6 — Korunan: hassas alanda kriter başına en az bir bozma, son kodda tam kontrol, canlı koşu, her düzeltme turunun yeniden incelenmesi,
+- [x] AC-2 — Belgeler, sonraki adımı etkileyen sohbet kararlarının oturum bitmeden spec'e ya da plana yazılmasını ister.
+- [x] AC-3 — Belgeler, kanıt sayılan bozmayı VERIFY'ın yaptığını ve yapımın bozmaları toplu olarak koşmadığını yazar.
+- [x] AC-4 — Bozma kaydının dört alanı (kriter, bozma, kırılan test, commit) belgede tanımlıdır ve bir örnek satırı vardır.
+- [x] AC-5 — Yinelemeyi gerektiren dört durum belgede eksiksiz yazar; kurum izolasyonu ve erişim kontrolü her VERIFY turunda yinelenir.
+- [x] AC-6 — Korunan: hassas alanda kriter başına en az bir bozma, son kodda tam kontrol, canlı koşu, her düzeltme turunun yeniden incelenmesi,
   `AGENTS.md`'nin sekiz değişmez kuralı ve bütün onay kapıları aynıdır.
-- [ ] AC-7 — Model düzeyi tablosu belgededir, sekiz satırı bu spec'tekiyle aynıdır, model adı içermez; inceleyenin yazandan düşük düzeyde
+- [x] AC-7 — Model düzeyi tablosu belgededir, sekiz satırı bu spec'tekiyle aynıdır, model adı içermez; inceleyenin yazandan düşük düzeyde
   olamayacağı ve tablonun ne zaman öneri olduğu yazar.
-- [ ] AC-8 — Başlangıç değeri, hedef, ölçüm yöntemi ve geri alma kuralı `specs/backlog.md`'de 0007'nin ve sonraki ürün spec'inin birleşmesine bağlı bir
+- [x] AC-8 — Başlangıç değeri, hedef, ölçüm yöntemi ve geri alma kuralı `specs/backlog.md`'de 0007'nin ve sonraki ürün spec'inin birleşmesine bağlı bir
   kayıttır.
-- [ ] AC-9 — `web/`, `internal/`, `cmd/`, `migrations/` ve `scripts/` altında hiçbir dosya değişmez.
+- [x] AC-9 — `web/`, `internal/`, `cmd/`, `migrations/` ve `scripts/` altında hiçbir dosya değişmez.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 1 (ilk taslak onaylandı; plan 3 denetim turu gördü) |
+| Fix rounds | 1 (1 review, 1 VERIFY turu) |
+| Review findings: real / noise / deferred | 2 / 1 / 0 (VERIFY: 0 / 0 / 0) |
+| Regressions introduced | 0 bilinen |
+| Bugs escaped to production | 0 (ship anında) |
