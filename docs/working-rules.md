@@ -118,6 +118,7 @@ bir madde olarak yazılır. Diğer işin planı henüz yoksa karşılaştırma, 
 - **Yer seçimi.** İş, başlarken boş olan yeri alır ve bitene kadar değiştirmez. Yer, worktree'nin kilit notunda durur: `git worktree lock --reason "yer 2" <klasör>`.
   Yeni oturum onu `git worktree list --porcelain` ile okur. Listenin ilk satırı ana klasördür; iş sayılmaz ve yer tutmaz. Notu olmayan başka bir
   worktree varsa yer varsayılmaz, insana sorulur. `.env` okunmaz; dinlenen porta bakılarak da karar verilmez, çünkü uygulaması kapalı iş de yerini tutar.
+  İki yer doluyken açılan acil olay işi yer almaz (kilit notu `"yer yok"`); uygulaması gerekiyorsa hangi yerin boşaltılacağı insana sorulur.
 - **Adresler bilerek farklıdır.** Tarayıcı çerezi porta göre ayırmaz: aynı adreste açılan iki uygulama birbirinin oturumunu düşürür. Birinci yere
   yalnız `localhost`, ikinciye yalnız `127.0.0.1` yazılır.
 - **Terminal.** Her yer kendi temiz terminallerinde çalışır: kabukta kalan `API_PORT`, `.env`'dekinin önüne geçer. Web, API'nin portunu worktree'nin
