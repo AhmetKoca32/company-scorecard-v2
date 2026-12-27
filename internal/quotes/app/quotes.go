@@ -100,10 +100,31 @@ type List struct {
 	OwnOnly bool
 	// MayOpen: the actor may open a quote (and add a customer).
 	MayOpen bool
-	Rows    []Row
-	Summary Summary
-	// The dates the form works with, on the organization's calendar.
+	// HasClosed: there is a concluded quote the actor may see.
+	HasClosed bool
+	Rows      []Row
+	Summary   Summary
+	Dates
+}
+
+// Dates are what a form with a last valid day works with, on the organization's calendar.
+type Dates struct {
 	Today, DefaultValidUntil, LastValidUntil time.Time
+	// DayEndsIn is how long Today still holds.
+	DayEndsIn time.Duration
+}
+
+func datesOf(now, today time.Time, loc *time.Location) Dates {
+	return Dates{Today: today, DefaultValidUntil: today.AddDate(0, 0, domain.DefaultValidDays), LastValidUntil: domain.LastValidUntil(today),
+		DayEndsIn: domain.DayEndsIn(now, loc)}
+}
+
+// onlyOf is the user whose quotes the actor's view is limited to, or "" for all of them.
+func onlyOf(a Actor, p Profile) string {
+	if p.Role.SeesEveryQuote() {
+		return ""
+	}
+	return a.UserID
 }
 
 // Quotes lists the open quotes the actor may see, newest first.
@@ -112,18 +133,20 @@ func (s *Service) Quotes(ctx context.Context, a Actor) (List, error) {
 	if err != nil {
 		return List{}, err
 	}
-	responsible := a.UserID
-	if p.Role.SeesEveryQuote() {
-		responsible = ""
-	}
+	responsible := onlyOf(a, p)
 	quotes, err := s.d.Store.OpenQuotes(ctx, a.OrganizationID, responsible)
 	if err != nil {
 		return List{}, fmt.Errorf("quotes: list: %w", err)
 	}
-	_, today, loc := s.calendar(ctx, a, p)
-	l := List{Profile: p, OwnOnly: responsible != "", MayOpen: p.Role.May(domain.OpenQuote), Rows: make([]Row, len(quotes)),
-		Summary: domain.Summarize(quotes, today), Today: today,
-		DefaultValidUntil: today.AddDate(0, 0, domain.DefaultValidDays), LastValidUntil: domain.LastValidUntil(today)}
+	hasClosed := true
+	if _, err := s.d.Store.FirstClosed(ctx, a.OrganizationID, responsible); errors.Is(err, ErrNoRow) {
+		hasClosed = false
+	} else if err != nil {
+		return List{}, fmt.Errorf("quotes: first closed: %w", err)
+	}
+	now, today, loc := s.calendar(ctx, a, p)
+	l := List{HasClosed: hasClosed, Dates: datesOf(now, today, loc), Profile: p, OwnOnly: responsible != "", MayOpen: p.Role.May(domain.OpenQuote), Rows: make([]Row, len(quotes)),
+		Summary: domain.Summarize(quotes, today)}
 	for i, q := range quotes {
 		l.Rows[i] = Row{Quote: q, DaysLeft: domain.DaysBetween(today, q.ValidUntil), AgeDays: domain.DaysBetween(domain.DayOf(q.CreatedAt, loc), today)}
 	}

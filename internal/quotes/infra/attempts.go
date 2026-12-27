@@ -12,6 +12,10 @@ import (
 const (
 	EventQuoteOpened     = "quote_opened"
 	EventUnknownCustomer = "unknown_customer_ref"
+	EventUnknownQuote    = "unknown_quote_ref"
+	EventQuoteSent       = "quote_sent"
+	EventQuoteRevised    = "quote_revised"
+	EventQuoteClosed     = "quote_closed"
 )
 
 // Attempts implements app.Attempts on the event log.
@@ -28,4 +32,10 @@ func NewAttempts(w *eventlog.Writer, c clock.Clock) Attempts { return Attempts{l
 func (x Attempts) UnknownCustomer(ctx context.Context, a app.Actor, customerID string) error {
 	return x.log.Append(ctx, eventlog.Entry{OccurredAt: x.clock.Now(), TenantID: a.OrganizationID, ActorID: a.UserID,
 		Kind: EventUnknownCustomer, Subject: customerID})
+}
+
+// UnknownQuote writes who asked for which quote id.
+func (x Attempts) UnknownQuote(ctx context.Context, a app.Actor, quoteID string) error {
+	return x.log.Append(ctx, eventlog.Entry{OccurredAt: x.clock.Now(), TenantID: a.OrganizationID, ActorID: a.UserID,
+		Kind: EventUnknownQuote, Subject: quoteID})
 }

@@ -38,6 +38,10 @@ func TestEveryUseCaseIsAuthorizedFirst(t *testing.T) {
 			_, err := w.svc.OpenQuote(ctx, actor, app.OpenQuoteInput{RequestKey: "bad"})
 			return err
 		},
+		domain.ChangeQuote: func(w *world) error {
+			_, err := w.svc.SendQuote(ctx, actor, app.ChangeInput{RequestKey: "bad"})
+			return err
+		},
 	}
 	for _, role := range []domain.Role{domain.RoleOwner, domain.RoleSales, domain.RoleFinance, domain.RoleViewer, "", "admin"} {
 		for action, call := range calls {

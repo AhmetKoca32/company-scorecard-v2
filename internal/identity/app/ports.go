@@ -60,6 +60,9 @@ type UserStore interface {
 	// HeaderFacts reads a user and the organization orgID inside that tenant. ErrNotFound when the
 	// user is not one of the organization's.
 	HeaderFacts(ctx context.Context, orgID, userID string) (HeaderView, error)
+	// NamesByID reads the names of the organization's users among ids, disabled ones too. An id that is
+	// not one of the organization's is left out.
+	NamesByID(ctx context.Context, orgID string, ids []string) (map[string]string, error)
 }
 
 // ThrottleStore keeps per-e-mail failure counters; it digests the e-mail itself.
