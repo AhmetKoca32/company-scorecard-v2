@@ -22,3 +22,5 @@ line and resume from the next gate — never open a twin spec. For REVIEW, deleg
 `reviewer` subagent; bring its findings back for triage before any fixes. When the one-pass
 review conditions hold (workflows/segments.md, "The chainer"), ask the subagent for it: on a
 clean verdict it adds the VERIFY evidence table to its report.
+Once the plan approval is committed, a human's or auto, stop with the ready message; /build starts in a
+new session unless the human says to go on (docs/working-rules.md, section 1).

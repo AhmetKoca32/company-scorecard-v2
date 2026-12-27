@@ -15,3 +15,5 @@ Rule: Segments always stop; /new-feature flows only as far as the mode allows.
   a fresh chat and run /review there, then paste the findings back here for triage. When the
   one-pass review conditions hold (workflows/segments.md, "The chainer"), say so: that chat
   may run /verify too on a clean verdict.
+  Once the plan approval is committed, a human's or auto, stop with the ready message; /build starts in a
+  new session unless the human says to go on (docs/working-rules.md, section 1).

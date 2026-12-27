@@ -53,5 +53,7 @@ as `/analyze`, `/plan`, … `/new-feature` is a *chainer*. The rule everywhere:
 **Segments always stop; /new-feature flows only as far as the mode allows.**
 Lite lives with `/new-feature` (it chains the segments and asks at each human gate); strict lives with
 the segment commands (`/new-feature` refuses and redirects to them, one role per session).
+In this project the chain also stops once the plan approval is committed: BUILD starts in a new session
+unless the human says to go on (`docs/working-rules.md`, section 1).
 
 If things go wrong at any step, don't improvise: `prompts/recovery/README.md` has the ramp.

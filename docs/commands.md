@@ -27,6 +27,10 @@ and triage are decided by the Approvals rule (`AGENTS.md`, ANEW-0013): under `Ap
 the independent reviewer's recommendation, recorded as `auto`; else the human. `/new-feature` is
 the chainer: in lite it runs the whole row above, asking at each human gate; in strict it refuses and each role runs its own segment command.
 
+In this project every flow on this page, `/new-feature` and `/change` included, stops once the plan
+approval is committed; BUILD starts in a new session unless the human says to go on
+(`docs/working-rules.md`, section 1).
+
 Always available, outside the loop:
 
 | Group | Commands |
