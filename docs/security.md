@@ -41,7 +41,7 @@
   ayrılmaz (üçüncü bir RLS istisnası gerekirdi): ikisi de aynı 404'ü, aynı gövdeyi ve aynı olayı alır.
 - **Public teklif bağlantısı:** `crypto/rand` ile ≥128 bit token; veritabanında yalnızca **SHA-256 özeti**; varsayılan 21 gün geçerli, tek teklife bağlı.
   Görüntüleme ve onay IP + zaman damgasıyla EventLog'a yazılır; onaydan sonra tutar/revizyon özeti değiştirilemez.
-- **Rate limit:** public uçlarda IP + token bazlı, login'de brute force eşiği, iç API'de kullanıcı bazlı; aşımda 429. Müşteri ekleme ve teklif açma kullanıcı başına ortak dakikalık sınırı paylaşır (`QUOTE_WRITE_RATE_PER_MINUTE`, varsayılan 30). Eşikler yapılandırmadadır, pilotta kalibre edilir.
+- **Rate limit:** public uçlarda IP + token bazlı, login'de brute force eşiği, iç API'de kullanıcı bazlı; aşımda 429. Müşteri ekleme ve teklif açmada her ucun kullanıcı başına kendi dakikalık sınırı vardır; ikisi aynı ayarı kullanır (`QUOTE_WRITE_RATE_PER_MINUTE`, varsayılan 30). Eşikler yapılandırmadadır, pilotta kalibre edilir.
 - **Güvenlik olayları** (başarısız giriş, yetki ihlali denemesi, public anomali) EventLog'a ve telemetriye yazılır. EventLog'a e-posta düz yazılmaz:
   `HMAC-SHA256(LOG_HMAC_KEY, normalize(e-posta))` ilk 16 bayt; EventLog yalnız eklenir (veritabanı tetikleyicisi güncelleme/silmeyi reddeder). `quote_revisions` de öyledir (`truncate` dahil).
 - **Parola:** Argon2id (64 MiB, 3 tur, 2 iş parçacığı; eşzamanlı özet sayısı sınırlı). En az 12 karakter; parola yalnız stdin'den alınır (`cmd/setup`), argümanla verilmez.
