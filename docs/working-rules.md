@@ -18,7 +18,7 @@
 
 Hazır mesaj:
 
-> Plan <NNNN> onaylandı (@<sha>). Yeni oturum aç ya da sohbeti tümüyle boşalt, sonra şunu yaz: <komut>
+> Plan <NNNN> onaylandı (@<sha>). <klasör> klasöründe yeni oturum aç ya da bu oturum zaten oradaysa sohbeti tümüyle boşalt, sonra şunu yaz: <komut>
 
 | Akış | Komut |
 |---|---|
@@ -90,6 +90,7 @@ Gerekçe ve bedel: `docs/decisions/0009-parallel-worktrees.md`.
 - Her iş, deponun yanındaki `company-scorecard-v2-worktrees/<spec-no>-<ad>` klasöründe, güncel `origin/main`'den açılan kendi dalında yürür. Spec
   numarası olmayan işte klasör adı, dal adının son bölümüdür (`fix/BR-012-login` → `BR-012-login`).
 - Bir oturum yalnız kendi worktree'sine yazar.
+- İşin her oturumu (yapım, inceleme, VERIFY) o işin worktree klasöründe açılır; hazır mesaj (bölüm 1) klasörün yolunu yazar.
 - Ana klasör yalnız bakılan kopyadır; orada iş yapılmaz.
 
 ### 5.3 Başlamadan önce
