@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { getSession } from "../auth/session";
 import Brand from "../Brand";
 import { fullAmount, shortAmount } from "../money";
@@ -18,11 +18,13 @@ interface Props {
   /** Ekran okuyucuya duyurulan metin; boşsa bölge susar. */
   announcement: string;
   onSignOut: () => void;
+  /** Açık ekranın menüdeki bağlantısına basıldı: adres değişmez, ekran kendi başına döner. */
+  onHome?: () => void;
   children: ReactNode;
 }
 
 /** Menü, üst bant ve duyuru bölgesi: oturum açıkken bütün ekranlarda aynıdır. */
-export default function Shell({ screen, title, who, announcement, onSignOut, children }: Props) {
+export default function Shell({ screen, title, who, announcement, onSignOut, onHome, children }: Props) {
   // Ekran okuyucu ancak önceden var olan bölgedeki değişikliği duyurur: bölge hep durur, metni sonradan
   // yazılır. Zamanlayıcı şart: eşzamanlı çizimde efekt, bölgenin eklendiği karede çalışır.
   const live = useRef<HTMLParagraphElement>(null);
@@ -37,6 +39,10 @@ export default function Shell({ screen, title, who, announcement, onSignOut, chi
   }, [announcement]);
 
   const current = (s: Screen) => (s === screen ? "page" : undefined);
+  const home = (s: Screen) => (e: MouseEvent) => {
+    // Yeni sekmede açma bu sekmedeki formu kapatmasın.
+    if (s === screen && !e.metaKey && !e.ctrlKey && !e.shiftKey) onHome?.();
+  };
   return (
     <div className="sc-shell">
       <nav className="sc-nav" aria-label={common.menu}>
@@ -54,7 +60,7 @@ export default function Shell({ screen, title, who, announcement, onSignOut, chi
             {common.scorecard}
           </a>
           {seesQuotes(getSession()?.user.role) && (
-            <a href="#teklif-hatti" aria-current={current("teklif-hatti")}>
+            <a href="#teklif-hatti" aria-current={current("teklif-hatti")} onClick={home("teklif-hatti")}>
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
                 <path d="M6 3h9l4 4v14H6z" />
                 <path d="M9.5 12h6M9.5 16h6" />

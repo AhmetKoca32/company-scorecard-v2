@@ -6,7 +6,7 @@ import { focusMain } from "../shell/route";
 import Shell, { LoadError } from "../shell/Shell";
 import ExpiryChart from "./ExpiryChart";
 import { age, columns, day, endingSoon, openCount, quoteDiffers, saved, statuses, texts, validity } from "./labels";
-import QuoteForm from "./QuoteForm";
+import QuoteForm, { type QuoteFormHandle } from "./QuoteForm";
 import "./quotes.css";
 
 type State = { kind: "loading" } | { kind: "error"; requestId: string } | { kind: "ok"; list: QuoteList };
@@ -29,6 +29,7 @@ export default function QuotesPage({ onSignOut, onExpired }: Props) {
   const [formOpen, setFormOpen] = useState(false);
   const [formSays, setFormSays] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
+  const formHandle = useRef<QuoteFormHandle>(null);
   const expired = useRef(onExpired);
   useEffect(() => {
     expired.current = onExpired;
@@ -62,13 +63,14 @@ export default function QuotesPage({ onSignOut, onExpired }: Props) {
   const form = formOpen && list;
   const announcement = form ? formSays : (notice?.text ?? (state.kind === "loading" ? texts.loading : ""));
   return (
-    <Shell screen="teklif-hatti" who={list} announcement={announcement} onSignOut={onSignOut}>
+    <Shell screen="teklif-hatti" who={list} announcement={announcement} onSignOut={onSignOut} onHome={() => formHandle.current?.leave()}>
       {form ? (
         <>
           <div className="sc-band q-band">
             <h1>{texts.form}</h1>
           </div>
           <QuoteForm
+            ref={formHandle}
             dates={{ today: list.today, initial: list.default_valid_until, last: list.last_valid_until }}
             onSaved={(quote, differs) => {
               show(false);

@@ -233,6 +233,34 @@ describe("yeni teklif formu", () => {
     expect(reads.filter((r) => r === "quotes")).toHaveLength(2);
   });
 
+  it("menüdeki Teklif Hattı da Vazgeç gibi listeye döner; kayıt sürerken formu kapatmaz", async () => {
+    const { user, sent, reads, answers } = await openForm();
+    const menu = screen.getByRole("link", { name: "Teklif Hattı" });
+    await user.type(title(), "Depo");
+    await user.keyboard("{Meta>}");
+    await user.click(menu); // yeni sekmede açar
+    await user.keyboard("{/Meta}");
+    expect(title()).toHaveValue("Depo");
+    await user.click(menu);
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveFocus();
+    expect(sent).toEqual([]);
+    expect(reads.filter((r) => r === "quotes")).toHaveLength(1);
+    await user.click(menu); // liste açıkken bir şey değişmez
+    expect(screen.getByRole("table")).toBeInTheDocument();
+
+    answers.quote = network;
+    await user.click(button("+ Yeni Teklif"));
+    await screen.findByRole("option", { name: "Vega Lojistik" });
+    await fill(user);
+    await user.click(button("Teklifi kaydet"));
+    await screen.findByRole("alert");
+    answers.quote = never;
+    await user.click(button("Teklifi kaydet"));
+    await user.click(menu);
+    expect(title()).toBeInTheDocument();
+  });
+
   it("kayıtta oturum bitmişse kabuğa bildirilir", async () => {
     const { user, onExpired, answers } = await openForm();
     await fill(user);

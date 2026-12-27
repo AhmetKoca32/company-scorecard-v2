@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type FormEvent } from "react";
 import { loadCustomers, saveQuote, type Customer, type FieldErrors, type QuoteInput, type QuoteRef } from "../api/quotes";
 import { newRetryKey } from "../api/request";
 import { parseAmount } from "../money";
@@ -20,8 +20,13 @@ interface Props {
   onAnnounce: (text: string) => void;
 }
 
+export interface QuoteFormHandle {
+  /** "Vazgeç" ile aynı: kaydetmeden kapatır, kayıt sürerken bir şey yapmaz. */
+  leave: () => void;
+}
+
 /** Yeni teklif. Kayıt başarısız olursa girilenler ve tekrar anahtarı kalır: yineleme ikinci teklif açmaz. */
-export default function QuoteForm({ dates, onSaved, onCancel, onExpired, onAnnounce }: Props) {
+export default forwardRef<QuoteFormHandle, Props>(function QuoteForm({ dates, onSaved, onCancel, onExpired, onAnnounce }, ref) {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState<Loading>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -78,6 +83,11 @@ export default function QuoteForm({ dates, onSaved, onCancel, onExpired, onAnnou
   }, [attempt]);
 
   useFocusFirstInvalid(form, refused);
+
+  function leave() {
+    if (!inFlight.current) onCancel(sent.current);
+  }
+  useImperativeHandle(ref, () => ({ leave }));
 
   function refuse(found: FieldErrors<QuoteInput>) {
     setErrors(found);
@@ -218,13 +228,13 @@ export default function QuoteForm({ dates, onSaved, onCancel, onExpired, onAnnou
         <button type="submit" className="sc-button sc-primary" aria-disabled={saving}>
           {texts.save}
         </button>
-        <button type="button" className="sc-button" aria-disabled={saving} onClick={() => !inFlight.current && onCancel(sent.current)}>
+        <button type="button" className="sc-button" aria-disabled={saving} onClick={leave}>
           {texts.cancel}
         </button>
       </div>
     </form>
   );
-}
+});
 
 /** İki listeyi birleştirir (aynı kimlik bir kez) ve ada göre sıralar. */
 function merge(a: Customer[], b: Customer[]): Customer[] {
