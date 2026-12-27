@@ -455,9 +455,16 @@ func TestIntegrationRevisionsAreAppendOnly(t *testing.T) {
 	u := s.user(t, s.org(t, "Acme", ""), "o@example.com", domain.RoleOwner)
 	s.open(t, u, s.customer(t, u, "Aras"), "Depo", 1, "2027-01-31")
 	s.change(t, u, s.list(t, u).Quotes[0].ID, "send", "")
-	for _, stmt := range []string{`update quote_revisions set amount_kurus = 200`, `delete from quote_revisions`, `truncate quote_revisions`,
-		`update quote_changes set note = 'x'`, `delete from quote_changes`, `truncate quote_changes`} {
-		if _, err := s.admin.Exec(t.Context(), stmt); err == nil || !strings.Contains(err.Error(), "is append-only") {
+	for _, c := range []struct{ stmt, refusal string }{
+		{`update quote_revisions set amount_kurus = 200`, "quote_revisions is append-only"},
+		{`delete from quote_revisions`, "quote_revisions is append-only"},
+		{`truncate quote_revisions`, "quote_revisions is append-only"},
+		{`update quote_changes set note = 'x'`, "quote_changes is append-only"},
+		{`delete from quote_changes`, "quote_changes is append-only"},
+		{`truncate quote_changes`, "quote_changes is append-only"},
+	} {
+		stmt := c.stmt
+		if _, err := s.admin.Exec(t.Context(), stmt); err == nil || !strings.Contains(err.Error(), c.refusal) {
 			t.Errorf("owner, %q: %v", stmt, err)
 		}
 		err := tenant.WithTx(t.Context(), s.runtime, u.org, func(tx pgx.Tx) error { _, err := tx.Exec(t.Context(), stmt); return err })
