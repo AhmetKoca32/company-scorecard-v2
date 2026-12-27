@@ -110,8 +110,8 @@ gönderimi, sonucun geri alınması.
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 1 (ilk taslak onaylandı; plan 1 denetim turu gördü, main alınınca yeniden onaylandı) |
+| Fix rounds | 1 (2 review, 1 VERIFY turu) |
+| Review findings: real / noise / deferred | 4 / 0 / 0 (VERIFY: 0 / 0 / 0) |
+| Regressions introduced | 0 bilinen |
+| Bugs escaped to production | 0 (ship anında; yayında değil) |
