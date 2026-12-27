@@ -76,6 +76,7 @@ export const textPairs: ReadonlyArray<readonly [ColorName, ColorName]> = [
   ["onDark", "band"],
   ["bandText", "band"],
   ["bandStrong", "band"],
+  ["mint", "band"],
   ["chartNear", "band"],
   ["late", "card"],
   ["near", "card"],
