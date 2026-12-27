@@ -1,6 +1,6 @@
 # Spec 0007 — Teklif yaşam döngüsü
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0007-plan.md`
 - Self-critique: done
@@ -74,38 +74,38 @@ gönderimi, sonucun geri alınması.
 - Split: proposed ayrıntı, gönderme ve revizyon / sonuçlandırma ve kazanma oranı; kept as one — Ahmet KOCA, 2026-12-27, ikisi aynı ekranı ve aynı durum kurallarını paylaşır.
 
 ## Acceptance criteria
-- [ ] AC-1 — Geçiş tablosundaki her izinli işlem, tablodaki yeni durumu verir ve kendi başarı mesajı ("… gönderildi olarak işaretlendi.", "R<n> eklendi.", "… olarak kapandı.") görünür.
-- [ ] AC-2 — Tabloda "—" olan her işlem doğrudan istekle denendiğinde de reddedilir; durum, sürümler ve olay günlüğü değişmez. Ekranda düğmesi yoktur ya da seçilemez ve nedeni yazar.
-- [ ] AC-3 — Revizyon yeni sürümü ekler; önceki sürümlerin tutarı, tarihi ve notu aynı kalır, veritabanında değiştirilemez ve silinemez.
-- [ ] AC-4 — Liste, ayrıntı, açık toplam, "Kalan süreye göre tutar" grafiği, karne ve sonuç tutarı son sürümün tutarını ve tarihini kullanır; "Revizyonda" iken kaybedilen teklif de son sürümün tutarıyla sayılır.
-- [ ] AC-5 — Geçersiz revizyon (tutar 0 / 1.000.000.000 / kuruşlu, geçmiş ya da iki yıldan uzak tarih, boş ya da 501 karakterlik not) kaydedilmez; uyarı ilgili alanda görünür, girilenler kalır. 1 ve 500 karakterlik not, aynı tutar ve aynı tarih kabul edilir.
-- [ ] AC-6 — Kaybedildi, nedensiz ya da listede olmayan bir nedenle kaydedilmez; "Diğer" notsuz kaydedilmez; diğer nedenler ve sonuçlar notsuz kaydedilir; 501 karakterlik not reddedilir.
-- [ ] AC-7 — Onay adımı sonucu, tutarı, sürümü ve varsa nedeni gösterir; "Geri" hiçbir şey kaydetmez ve yazılanlar formda kalır; kayıt yalnız "Evet, sonuçlandır" ile olur.
-- [ ] AC-8 — Kazanılan, kaybedilen ve vazgeçilen teklif açık listeden, toplamdan, grafikten ve karnedeki "Açık teklif hattı"ndan düşer; "Gönderildi" ve "Revizyonda" teklifler dördünde de kalır. Son açık teklif de sonuçlanınca karne "—" ve "Açık teklif yok" gösterir.
-- [ ] AC-9 — Kazanma oranı: 6 kazanılan, 2 kaybedilen, 1 vazgeçilen → %75; tutarlar 1.700.000 / 800.000 → tutar bazında %68; 1 / 7 → %13 (12,5 yukarı); yalnız kazanılan → %100; yalnız kaybedilen → %0; yalnız vazgeçilen ya da hiç → "—".
-- [ ] AC-10 — "Sonuçlanan", seçilen çeyreğin tekliflerini sonuç tarihine göre yeniden eskiye gösterir; adet, tutar ve oran listeyle aynıdır. 31 Aralık 23:30 UTC'de `Europe/Istanbul` kurumunda sonuçlanan teklif yeni yılın Q1'indedir. Dönem seçici bu çeyrekle açılır ve kullanıcının gördüğü ilk sonuçlanan teklifin çeyreğine kadar gider.
-- [ ] AC-11 — Sahip ve finans bütün teklifleri ve şirketin oranını, satış yalnız sorumlusu olduklarını ve onların oranını görür.
-- [ ] AC-12 — Finansın ayrıntısında işlem düğmesi yoktur; finansın işaretleme, revizyon ve sonuçlandırma isteği reddedilir ve teklifi değiştirmez.
-- [ ] AC-13 — Satışın, sorumlusu olmadığı bir teklifi açma ve ona işlem yapma isteği var olmayan teklifle aynı yanıtı alır ("Teklif bulunamadı") ve teklifi değiştirmez.
-- [ ] AC-14 — Başka şirketin teklifini açma ve ona işlem yapma isteği var olmayan teklifle aynı yanıtı alır ve teklifi değiştirmez.
-- [ ] AC-15 — Görüntüleyiciye ayrıntı, sonuçlanan liste ve kazanma oranı verilmez; işlem isteği reddedilir.
-- [ ] AC-16 — A şirketinin işlemleri B'nin açık toplamını, sonuçlanan listesini ve kazanma oranını değiştirmez; A'nın listesi ve oranı B'nin tekliflerini içermez.
-- [ ] AC-17 — Aynı teklife aynı anda gelen iki farklı işlemden yalnız biri kaydedilir. Kullanıcının ekranındaki sürüm ya da durum eskiyse işaretleme, revizyon ve üç sonuçtan hiçbiri kaydedilmez; "Bu teklif siz bakarken değişti…" uyarısı ve güncel hal görünür.
-- [ ] AC-18 — Yanıtı kaybolan işaretleme, revizyon ya da sonuçlandırma aynen yeniden denenince tek geçiş, tek sürüm ve tek günlük kaydı kalır, kullanıcı başarı mesajını görür. İşlem sürerken düğme yeniden gönderilemez; başarısız olursa hata ve destek kodu görünür, girilenler kalır.
-- [ ] AC-19 — Her işaretleme, revizyon ve sonuçlandırma olay günlüğünde kişi, zaman, teklif, eski ve yeni durum ve sürümle yer alır.
-- [ ] AC-20 — Tutar, revizyon notu ve sonuç notu uygulama günlüğünde bulunmaz.
-- [ ] AC-21 — Görünmeyen teklife yapılan istek olay günlüğüne yazılır; dakikalık istek sınırını aşan istek reddedilir ve günlüğe kayıt eklemez.
-- [ ] AC-22 — Ayrıntı; geçerli sürümü, durumu, bilgileri ve bütün sürümleri yeniden eskiye gösterir; R0'da "İlk sürüm" yazar; 0005 döneminde açılan teklif de eksiksiz açılır. Sonuçlanmışsa sonuç bilgileri görünür, kalan süre görünmez. Sayfa yenilenince aynı teklif açılır; geri tuşu gelinen listeye döner.
-- [ ] AC-23 — Ayrıntı ve sonuçlanan liste yüklenirken yükleniyor metni, sunucu ya da ağ hatasında ve 10 saniyede yanıt gelmemesinde hata, destek kodu ve "Tekrar dene" gösterir. Dönemde sonuçlanan yoksa ve açık liste boşken sonuçlanan varsa kendi boş metinleri görünür.
-- [ ] AC-24 — Dün yüklenmiş sayfada açılan yeni teklif ve revizyon formu, bugünün tarihleriyle gelir.
-- [ ] AC-25 — Yeni ekranlardaki tüm öğelere Tab ile erişilir ve etiketlidir; ekran, form ve onay adımı değişince odak yeni içeriğe, geçersiz kayıtta ilk hatalı alana gider; durum adıyla yazılır; metin kontrastı en az 4.5:1'dir.
+- [x] AC-1 — Geçiş tablosundaki her izinli işlem, tablodaki yeni durumu verir ve kendi başarı mesajı ("… gönderildi olarak işaretlendi.", "R<n> eklendi.", "… olarak kapandı.") görünür.
+- [x] AC-2 — Tabloda "—" olan her işlem doğrudan istekle denendiğinde de reddedilir; durum, sürümler ve olay günlüğü değişmez. Ekranda düğmesi yoktur ya da seçilemez ve nedeni yazar.
+- [x] AC-3 — Revizyon yeni sürümü ekler; önceki sürümlerin tutarı, tarihi ve notu aynı kalır, veritabanında değiştirilemez ve silinemez.
+- [x] AC-4 — Liste, ayrıntı, açık toplam, "Kalan süreye göre tutar" grafiği, karne ve sonuç tutarı son sürümün tutarını ve tarihini kullanır; "Revizyonda" iken kaybedilen teklif de son sürümün tutarıyla sayılır.
+- [x] AC-5 — Geçersiz revizyon (tutar 0 / 1.000.000.000 / kuruşlu, geçmiş ya da iki yıldan uzak tarih, boş ya da 501 karakterlik not) kaydedilmez; uyarı ilgili alanda görünür, girilenler kalır. 1 ve 500 karakterlik not, aynı tutar ve aynı tarih kabul edilir.
+- [x] AC-6 — Kaybedildi, nedensiz ya da listede olmayan bir nedenle kaydedilmez; "Diğer" notsuz kaydedilmez; diğer nedenler ve sonuçlar notsuz kaydedilir; 501 karakterlik not reddedilir.
+- [x] AC-7 — Onay adımı sonucu, tutarı, sürümü ve varsa nedeni gösterir; "Geri" hiçbir şey kaydetmez ve yazılanlar formda kalır; kayıt yalnız "Evet, sonuçlandır" ile olur.
+- [x] AC-8 — Kazanılan, kaybedilen ve vazgeçilen teklif açık listeden, toplamdan, grafikten ve karnedeki "Açık teklif hattı"ndan düşer; "Gönderildi" ve "Revizyonda" teklifler dördünde de kalır. Son açık teklif de sonuçlanınca karne "—" ve "Açık teklif yok" gösterir.
+- [x] AC-9 — Kazanma oranı: 6 kazanılan, 2 kaybedilen, 1 vazgeçilen → %75; tutarlar 1.700.000 / 800.000 → tutar bazında %68; 1 / 7 → %13 (12,5 yukarı); yalnız kazanılan → %100; yalnız kaybedilen → %0; yalnız vazgeçilen ya da hiç → "—".
+- [x] AC-10 — "Sonuçlanan", seçilen çeyreğin tekliflerini sonuç tarihine göre yeniden eskiye gösterir; adet, tutar ve oran listeyle aynıdır. 31 Aralık 23:30 UTC'de `Europe/Istanbul` kurumunda sonuçlanan teklif yeni yılın Q1'indedir. Dönem seçici bu çeyrekle açılır ve kullanıcının gördüğü ilk sonuçlanan teklifin çeyreğine kadar gider.
+- [x] AC-11 — Sahip ve finans bütün teklifleri ve şirketin oranını, satış yalnız sorumlusu olduklarını ve onların oranını görür.
+- [x] AC-12 — Finansın ayrıntısında işlem düğmesi yoktur; finansın işaretleme, revizyon ve sonuçlandırma isteği reddedilir ve teklifi değiştirmez.
+- [x] AC-13 — Satışın, sorumlusu olmadığı bir teklifi açma ve ona işlem yapma isteği var olmayan teklifle aynı yanıtı alır ("Teklif bulunamadı") ve teklifi değiştirmez.
+- [x] AC-14 — Başka şirketin teklifini açma ve ona işlem yapma isteği var olmayan teklifle aynı yanıtı alır ve teklifi değiştirmez.
+- [x] AC-15 — Görüntüleyiciye ayrıntı, sonuçlanan liste ve kazanma oranı verilmez; işlem isteği reddedilir.
+- [x] AC-16 — A şirketinin işlemleri B'nin açık toplamını, sonuçlanan listesini ve kazanma oranını değiştirmez; A'nın listesi ve oranı B'nin tekliflerini içermez.
+- [x] AC-17 — Aynı teklife aynı anda gelen iki farklı işlemden yalnız biri kaydedilir. Kullanıcının ekranındaki sürüm ya da durum eskiyse işaretleme, revizyon ve üç sonuçtan hiçbiri kaydedilmez; "Bu teklif siz bakarken değişti…" uyarısı ve güncel hal görünür.
+- [x] AC-18 — Yanıtı kaybolan işaretleme, revizyon ya da sonuçlandırma aynen yeniden denenince tek geçiş, tek sürüm ve tek günlük kaydı kalır, kullanıcı başarı mesajını görür. İşlem sürerken düğme yeniden gönderilemez; başarısız olursa hata ve destek kodu görünür, girilenler kalır.
+- [x] AC-19 — Her işaretleme, revizyon ve sonuçlandırma olay günlüğünde kişi, zaman, teklif, eski ve yeni durum ve sürümle yer alır.
+- [x] AC-20 — Tutar, revizyon notu ve sonuç notu uygulama günlüğünde bulunmaz.
+- [x] AC-21 — Görünmeyen teklife yapılan istek olay günlüğüne yazılır; dakikalık istek sınırını aşan istek reddedilir ve günlüğe kayıt eklemez.
+- [x] AC-22 — Ayrıntı; geçerli sürümü, durumu, bilgileri ve bütün sürümleri yeniden eskiye gösterir; R0'da "İlk sürüm" yazar; 0005 döneminde açılan teklif de eksiksiz açılır. Sonuçlanmışsa sonuç bilgileri görünür, kalan süre görünmez. Sayfa yenilenince aynı teklif açılır; geri tuşu gelinen listeye döner.
+- [x] AC-23 — Ayrıntı ve sonuçlanan liste yüklenirken yükleniyor metni, sunucu ya da ağ hatasında ve 10 saniyede yanıt gelmemesinde hata, destek kodu ve "Tekrar dene" gösterir. Dönemde sonuçlanan yoksa ve açık liste boşken sonuçlanan varsa kendi boş metinleri görünür.
+- [x] AC-24 — Dün yüklenmiş sayfada açılan yeni teklif ve revizyon formu, bugünün tarihleriyle gelir.
+- [x] AC-25 — Yeni ekranlardaki tüm öğelere Tab ile erişilir ve etiketlidir; ekran, form ve onay adımı değişince odak yeni içeriğe, geçersiz kayıtta ilk hatalı alana gider; durum adıyla yazılır; metin kontrastı en az 4.5:1'dir.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
