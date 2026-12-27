@@ -77,12 +77,18 @@ type periodJSON struct {
 	Month   string `json:"month"` // YYYY-MM on the organization's calendar
 }
 
+// openQuotesJSON is the value (in kuruş) and the number of the open quotes.
+type openQuotesJSON struct {
+	TotalKurus int64 `json:"total_kurus"`
+	Count      int   `json:"count"`
+}
+
 // heroesJSON holds amounts in kuruş; null means "no data", which is not 0.
 type heroesJSON struct {
-	QuarterTarget *int64 `json:"quarter_target"`
-	OpenQuotes    *int64 `json:"open_quotes"`
-	MonthNet      *int64 `json:"month_net"`
-	Overdue       *int64 `json:"overdue"`
+	QuarterTarget *int64          `json:"quarter_target"`
+	OpenQuotes    *openQuotesJSON `json:"open_quotes"`
+	MonthNet      *int64          `json:"month_net"`
+	Overdue       *int64          `json:"overdue"`
 }
 
 type scorecardJSON struct {
@@ -125,7 +131,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		User:         userJSON{Name: res.Header.UserName, Role: res.Header.Role},
 		Organization: organizationJSON{Name: res.Header.OrganizationName},
 		Period:       periodJSON{Year: s.Period.Year, Quarter: s.Period.Quarter, Month: s.Period.MonthKey()},
-		Heroes:       heroesJSON(s.Heroes),
+		Heroes:       heroesJSON{QuarterTarget: s.Heroes.QuarterTarget, OpenQuotes: (*openQuotesJSON)(s.Heroes.OpenQuotes), MonthNet: s.Heroes.MonthNet, Overdue: s.Heroes.Overdue},
 		TargetChart:  s.TargetChart, OverdueCollections: s.OverdueCollections, ExpenseBreakdown: s.ExpenseBreakdown,
 	})
 }

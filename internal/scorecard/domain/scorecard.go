@@ -1,9 +1,15 @@
 package domain
 
+// OpenQuotes is the value (in kuruş) and the number of the open quotes; the number is never 0.
+type OpenQuotes struct {
+	TotalKurus int64
+	Count      int
+}
+
 // Heroes are the four headline figures in kuruş, net of VAT. nil means "no data", which is not zero.
 type Heroes struct {
 	QuarterTarget *int64 // target against actual of the quarter
-	OpenQuotes    *int64 // value of the open quotes
+	OpenQuotes    *OpenQuotes
 	MonthNet      *int64 // income minus expense of the month
 	Overdue       *int64 // overdue collections
 }

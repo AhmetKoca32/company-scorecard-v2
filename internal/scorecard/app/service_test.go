@@ -25,13 +25,24 @@ func (f *fakeHeaders) Header(_ context.Context, v app.Viewer) (app.Header, error
 	return f.h, f.err
 }
 
+type fakePipeline struct {
+	open app.OpenQuotes
+	err  error
+	org  string
+}
+
+func (f *fakePipeline) OpenQuotes(_ context.Context, org string) (app.OpenQuotes, error) {
+	f.org = org
+	return f.open, f.err
+}
+
 var viewer = app.Viewer{UserID: "u1", OrganizationID: "o1"}
 
 func get(t *testing.T, f *fakeHeaders) (app.Result, string, error) {
 	t.Helper()
 	var logs bytes.Buffer
 	clk := clock.NewFake(time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC))
-	res, err := app.NewService(f, clk, slog.New(slog.NewTextHandler(&logs, nil))).Get(t.Context(), viewer)
+	res, err := app.NewService(f, &fakePipeline{}, clk, slog.New(slog.NewTextHandler(&logs, nil))).Get(t.Context(), viewer)
 	return res, logs.String(), err
 }
 
@@ -86,5 +97,35 @@ func TestScorecardPassesHeaderFailureOn(t *testing.T) {
 		if _, _, err := get(t, &fakeHeaders{err: want}); !errors.Is(err, want) {
 			t.Errorf("want %v, got %v", want, err)
 		}
+	}
+}
+
+func TestScorecardShowsOpenQuotes(t *testing.T) {
+	clk := clock.NewFake(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+	for _, role := range []string{"owner", "sales", "finance", "viewer"} { // the same figure for all four
+		p := &fakePipeline{open: app.OpenQuotes{TotalKurus: 185_500_000, Count: 3}}
+		res, err := app.NewService(&fakeHeaders{h: app.Header{Role: role}}, p, clk, nil).Get(t.Context(), viewer)
+		if err != nil || p.org != viewer.OrganizationID {
+			t.Fatalf("%s: %v for %q", role, err, p.org)
+		}
+		h := res.Scorecard.Heroes
+		if h.OpenQuotes == nil || *h.OpenQuotes != (domain.OpenQuotes{TotalKurus: 185_500_000, Count: 3}) {
+			t.Errorf("%s: open quotes = %+v", role, h.OpenQuotes)
+		}
+		if h.QuarterTarget != nil || h.MonthNet != nil || h.Overdue != nil {
+			t.Errorf("%s: the other three have no data yet: %+v", role, h)
+		}
+	}
+}
+
+func TestScorecardOpenQuotesFailureIsAnError(t *testing.T) {
+	boom := errors.New("boom")
+	res, err := app.NewService(&fakeHeaders{h: app.Header{Role: "owner"}}, &fakePipeline{err: boom}, clock.NewFake(time.Now()), nil).Get(t.Context(), viewer)
+	if !errors.Is(err, boom) || res.Header != (app.Header{}) {
+		t.Fatalf("a failed total must not look like no quotes: %+v, %v", res, err)
+	}
+	p := &fakePipeline{}
+	if _, err := app.NewService(&fakeHeaders{h: app.Header{Role: "admin"}}, p, clock.NewFake(time.Now()), nil).Get(t.Context(), viewer); !errors.Is(err, app.ErrForbidden) || p.org != "" {
+		t.Fatalf("a refused role reads no total: %v, asked for %q", err, p.org)
 	}
 }

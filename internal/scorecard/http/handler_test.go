@@ -36,6 +36,12 @@ func (f fixedHeader) Header(context.Context, app.Viewer) (app.Header, error) {
 	return app.Header(f), nil
 }
 
+type pipeline app.OpenQuotes
+
+func (p pipeline) OpenQuotes(context.Context, string) (app.OpenQuotes, error) {
+	return app.OpenQuotes(p), nil
+}
+
 type ready struct{}
 
 func (ready) Ping(context.Context) error { return nil }
@@ -61,7 +67,7 @@ func serve(t *testing.T, o Options) *httptest.ResponseRecorder {
 
 func TestScorecardBody(t *testing.T) {
 	// the real query over a fixed header and clock
-	svc := app.NewService(fixedHeader{UserName: "Ayşe", Role: "sales", OrganizationName: "Acme"},
+	svc := app.NewService(fixedHeader{UserName: "Ayşe", Role: "sales", OrganizationName: "Acme"}, pipeline{},
 		clock.NewFake(time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC)), nil)
 	rec := serve(t, Options{Service: svc, Auth: pass, Viewer: signedIn})
 	want := `{"user":{"name":"Ayşe","role":"sales"},"organization":{"name":"Acme"},` +
@@ -73,6 +79,15 @@ func TestScorecardBody(t *testing.T) {
 	}
 	if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("headers = %v", rec.Header())
+	}
+}
+
+func TestScorecardBodyWithOpenQuotes(t *testing.T) {
+	svc := app.NewService(fixedHeader{Role: "sales"}, pipeline{TotalKurus: 185_500_000, Count: 3}, clock.NewFake(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)), nil)
+	rec := serve(t, Options{Service: svc, Auth: pass, Viewer: signedIn})
+	want := `"heroes":{"quarter_target":null,"open_quotes":{"total_kurus":185500000,"count":3},"month_net":null,"overdue":null}`
+	if !strings.Contains(rec.Body.String(), want) {
+		t.Fatalf("want %s in %s", want, rec.Body)
 	}
 }
 
