@@ -50,6 +50,7 @@ func request(ctx context.Context, method, url, token, body string) (int, map[str
 		return 0, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", "10000000-0000-4000-8000-000000000001")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -120,6 +121,24 @@ func TestIntegrationAPIProcess(t *testing.T) {
 	organization, _ := card["organization"].(map[string]any)
 	if user["name"] != "Ayşe Yılmaz" || user["role"] != "sales" || organization["name"] != "Acme" {
 		t.Errorf("scorecard header = %v %v", user, organization)
+	}
+
+	// a quote opened through the production wiring is on the scorecard
+	code, customer, err := request(ctx, http.MethodPost, base+"/api/v1/customers", token, `{"title":"Aras"}`)
+	if err != nil || code != http.StatusCreated {
+		t.Fatalf("customer: %d %v, %v", code, customer, err)
+	}
+	until := time.Now().AddDate(0, 1, 0).Format(time.DateOnly)
+	code, quote, err := request(ctx, http.MethodPost, base+"/api/v1/quotes", token,
+		`{"customer_id":"`+customer["id"].(string)+`","title":"Depo","amount_kurus":39500000,"valid_until":"`+until+`"}`)
+	if err != nil || code != http.StatusCreated {
+		t.Fatalf("quote: %d %v, %v", code, quote, err)
+	}
+	_, card, err = request(ctx, http.MethodGet, base+"/api/v1/scorecard", token, "")
+	heroes, _ := card["heroes"].(map[string]any)
+	open, _ := heroes["open_quotes"].(map[string]any)
+	if err != nil || open["total_kurus"] != 39500000.0 || open["count"] != 1.0 {
+		t.Errorf("open quotes on the scorecard = %v, %v", heroes, err)
 	}
 
 	// Ready means run has its signal handler in place, so the signal reaches it and not the test binary.

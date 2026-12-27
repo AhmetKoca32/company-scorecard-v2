@@ -3,6 +3,8 @@ package domain
 import (
 	"testing"
 	"time"
+
+	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/orgtime"
 )
 
 func TestPeriodFollowsOrganizationTimezone(t *testing.T) {
@@ -20,7 +22,7 @@ func TestPeriodFollowsOrganizationTimezone(t *testing.T) {
 		{"Europe/Istanbul", time.Date(2026, 3, 31, 20, 59, 59, 0, time.UTC), Period{2026, 1, time.March}, "2026-03"},
 		{"Europe/Istanbul", time.Date(2026, 3, 31, 21, 0, 0, 0, time.UTC), Period{2026, 2, time.April}, "2026-04"},
 	} {
-		loc, ok := LocationOrDefault(c.zone)
+		loc, ok := orgtime.LocationOrDefault(c.zone)
 		if !ok {
 			t.Fatalf("%s must load", c.zone)
 		}
@@ -32,15 +34,6 @@ func TestPeriodFollowsOrganizationTimezone(t *testing.T) {
 		want := map[time.Month]int{1: 1, 2: 1, 3: 1, 4: 2, 5: 2, 6: 2, 7: 3, 8: 3, 9: 3, 10: 4, 11: 4, 12: 4}[m]
 		if got := PeriodOf(time.Date(2026, m, 15, 0, 0, 0, 0, time.UTC), time.UTC).Quarter; got != want {
 			t.Errorf("%s is in quarter %d, got %d", m, want, got)
-		}
-	}
-}
-
-func TestLocationDefaultsToIstanbul(t *testing.T) {
-	for name, wantOK := range map[string]bool{"": true, "Local": false, "Mars/Olympus": false, "../etc/passwd": false} {
-		loc, ok := LocationOrDefault(name)
-		if loc.String() != DefaultTimeZone || ok != wantOK {
-			t.Errorf("%q: got %s ok=%v, want %s ok=%v", name, loc, ok, DefaultTimeZone, wantOK)
 		}
 	}
 }

@@ -7,6 +7,7 @@ const card = {
   user: { name: "Ayşe", role: "owner" },
   organization: { name: "Acme" },
   period: { year: 2027, quarter: 1, month: "2027-01" },
+  heroes: { quarter_target: null, open_quotes: null, month_net: null, overdue: null },
 };
 const reply = (status: number, body: unknown = {}) => Promise.resolve(new Response(JSON.stringify(body), { status }));
 const never = () => new Promise<Response>(() => undefined);
@@ -85,6 +86,10 @@ describe("karne isteği", () => {
     ["ağ hatası", () => Promise.reject(new TypeError("network"))],
     ["bozuk gövde", () => Promise.resolve(new Response("<html>", { status: 200 }))],
     ["eksik gövde", () => reply(200, { user: {} })],
+    ["rakamsız gövde", () => reply(200, { ...card, heroes: undefined })],
+    ["eksik rakam", () => reply(200, { ...card, heroes: { ...card.heroes, open_quotes: undefined } })],
+    ["bozuk rakam", () => reply(200, { ...card, heroes: { ...card.heroes, open_quotes: { total_kurus: "1", count: 1 } } })],
+    ["ekranın tanımadığı rakam", () => reply(200, { ...card, heroes: { ...card.heroes, month_net: 5 } })],
   ])("%s hatadır ve o isteğin kimliğini verir", async (_, answer) => {
     const calls = server([answer]);
     expect(await loadScorecard()).toEqual({ kind: "error", requestId: calls[0]?.id });

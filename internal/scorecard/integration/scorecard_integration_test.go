@@ -25,6 +25,8 @@ import (
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/migrate"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/ratelimit"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/server"
+	qapp "github.com/AhmetKoca32/company-scorecard-v2/internal/quotes/app"
+	qinfra "github.com/AhmetKoca32/company-scorecard-v2/internal/quotes/infra"
 	scapp "github.com/AhmetKoca32/company-scorecard-v2/internal/scorecard/app"
 	schttp "github.com/AhmetKoca32/company-scorecard-v2/internal/scorecard/http"
 	scinfra "github.com/AhmetKoca32/company-scorecard-v2/internal/scorecard/infra"
@@ -82,8 +84,13 @@ func start(t *testing.T) *stack {
 		t.Fatal(err)
 	}
 	identity := idhttp.New(idhttp.Options{Service: svc, Limiter: ratelimit.New(clk, 1000, time.Minute, 100), Now: clk.Now, Log: quiet})
+	quotes, err := qapp.NewService(qapp.Deps{Store: qinfra.NewPostgres(pool), Actors: qinfra.NewActors(svc), TitleKeys: qinfra.TitleKeys{},
+		Attempts: qinfra.NewAttempts(eventlog.NewWriter(pool.Pool), clk), Clock: clk, IDs: infra.IDs{}, Log: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
 	scorecard, err := schttp.New(schttp.Options{
-		Service: scapp.NewService(scinfra.NewHeaders(svc), clock.NewFake(newYear), quiet),
+		Service: scapp.NewService(scinfra.NewHeaders(svc), scinfra.NewPipeline(quotes), clock.NewFake(newYear), quiet),
 		Auth:    func(next http.Handler) http.Handler { return idhttp.RequireAuth(svc, next) },
 		Viewer: func(ctx context.Context) (scapp.Viewer, bool) {
 			v, ok := idhttp.SessionFrom(ctx)

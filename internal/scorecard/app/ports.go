@@ -36,5 +36,17 @@ type Headers interface {
 	Header(ctx context.Context, v Viewer) (Header, error)
 }
 
+// OpenQuotes is the value (in kuruş) and the number of an organization's open quotes.
+type OpenQuotes struct {
+	TotalKurus int64
+	Count      int
+}
+
+// Pipeline adds up every open quote of an organization, whatever the viewer's role: the scorecard
+// shows all four roles the whole organization's figure (spec 0005).
+type Pipeline interface {
+	OpenQuotes(ctx context.Context, orgID string) (OpenQuotes, error)
+}
+
 // Clock is the time source.
 type Clock interface{ Now() time.Time }

@@ -1,11 +1,19 @@
 import indexHtml from "../index.html?raw";
 import baseCss from "./base.css?raw";
 import loginCss from "./login.css?raw";
+import quotesCss from "./quotes/quotes.css?raw";
 import scorecardCss from "./scorecard/scorecard.css?raw";
+import shellCss from "./shell/shell.css?raw";
 import { colors } from "./theme";
 
 const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
-const sheets = { "base.css": strip(baseCss), "login.css": strip(loginCss), "scorecard.css": strip(scorecardCss) };
+const sheets = {
+  "base.css": strip(baseCss),
+  "login.css": strip(loginCss),
+  "shell.css": strip(shellCss),
+  "scorecard.css": strip(scorecardCss),
+  "quotes.css": strip(quotesCss),
+};
 const all = Object.values(sheets).join("\n");
 
 /** Ortak görünüm kuralları (spec 0006). Gerçek ağ kaydı ve düzen tarayıcıda ayrıca ölçülür. */

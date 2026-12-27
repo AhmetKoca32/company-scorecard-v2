@@ -11,13 +11,16 @@ import {
   signOut,
   subscribe,
 } from "./auth/session";
+import QuotesPage from "./quotes/QuotesPage";
 import ScorecardPage from "./scorecard/ScorecardPage";
 import { texts } from "./scorecard/labels";
+import { common } from "./shell/labels";
+import { focusMain, screenFor, useHash } from "./shell/route";
 
 /**
  * Uygulama kabuğu. Açılışta yenileme çerezi ile oturum geri yüklenmeye çalışılır; o sürece kabuk
  * başlığı görünür. "Oturum bitti" ve "çıkış tamamlanamadı" durumlarını kabuk çizer, çünkü ikisinde
- * de oturum silinmiş ve Karne ekranı kalkmıştır.
+ * de oturum silinmiş ve ekran kalkmıştır.
  */
 export default function App() {
   const session = useSyncExternalStore(subscribe, getSession);
@@ -34,7 +37,7 @@ export default function App() {
     };
   }, []);
 
-  if (session) return <ScorecardPage onSignOut={() => void signOut()} onExpired={expireSession} />;
+  if (session) return <Screens role={session.user.role} />;
   if (notice === "expired") return <SessionExpired />;
   if (restoring) {
     return (
@@ -49,6 +52,19 @@ export default function App() {
       <LoginPage onSuccess={setSession} />
     </>
   );
+}
+
+/** Ekran adres çubuğundaki # değerinden seçilir: geri tuşu ve yenileme çalışır. */
+function Screens({ role }: { role: string }) {
+  const screen = screenFor(useHash(), role);
+  const shown = useRef(screen);
+  useEffect(() => {
+    if (shown.current === screen) return;
+    shown.current = screen;
+    focusMain(screen);
+  }, [screen]);
+  const Page = screen === "karne" ? ScorecardPage : QuotesPage;
+  return <Page onSignOut={() => void signOut()} onExpired={expireSession} />;
 }
 
 function SessionExpired() {
@@ -91,7 +107,7 @@ function SignOutFailed() {
         {texts.signOutFailed}
       </p>
       <button type="button" className="sc-button" onClick={() => void retry()}>
-        {texts.retry}
+        {common.retry}
       </button>
     </div>
   );

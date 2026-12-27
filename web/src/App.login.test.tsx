@@ -12,6 +12,7 @@ const scorecard = {
   user: { name: "Ayşe Yılmaz", role: "finance" },
   organization: { name: "Acme" },
   period: { year: 2026, quarter: 4, month: "2026-12" },
+  heroes: { quarter_target: null, open_quotes: null, month_net: null, overdue: null },
 };
 
 describe("uygulama: giriş akışı", () => {

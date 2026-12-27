@@ -106,6 +106,19 @@ describe("Karne ekranı", () => {
     expect(region("Gider dağılımı — Ocak").getByText("Bu ay gider girilmemiş.")).toBeInTheDocument();
   });
 
+  it("açık teklif varken kısa tutar ve adet görünür, tam tutar ekran okuyucuya okunur; öteki üç sayı boş kalır", async () => {
+    show(() => ok({ ...card, heroes: { ...card.heroes, open_quotes: { total_kurus: 248_000_000, count: 6 } } }));
+    await loaded();
+    expect(screen.getByText("Tüm tutarlar KDV hariç")).toBeInTheDocument();
+    expect(screen.queryByText(/Henüz veri yok/)).not.toBeInTheDocument();
+    const items = within(screen.getByRole("main")).getAllByRole("listitem");
+    expect(items.map((li) => li.children[2]?.textContent)).toEqual(["Hedef girilmedi", "6 açık teklif", "Gelir ya da gider kaydı yok", "Geciken tahsilat yok"]);
+    expect([items[0], items[2], items[3]].map((li) => li?.children[1]?.textContent)).toEqual(["—", "—", "—"]);
+    const value = within(items[1] as HTMLElement);
+    expect(value.getByText("₺2,48M")).toHaveAttribute("aria-hidden", "true");
+    expect(value.getByText("₺2.480.000")).not.toHaveAttribute("aria-hidden");
+  });
+
   it("çeyrek ve ay tarayıcının saatinden değil yanıttan gelir", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-15T12:00:00Z") }); // her saat diliminde Aralık
     show(() => ok());
@@ -199,10 +212,14 @@ describe("Karne ekranı", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("yan menüde yalnız etkin Karne vardır", async () => {
+  it.each([
+    ["sales", ["Karne", "Teklif Hattı"]],
+    ["viewer", ["Karne"]],
+  ])("yan menü %s için; etkin öğe Karne'dir", async (role, menu) => {
+    setSession({ accessToken: "t", expiresAt: "x", user: { id: "u", role, organization: { id: "o" } } });
     show(() => ok());
     const links = within(screen.getByRole("navigation", { name: "Ana menü" })).getAllByRole("link");
-    expect(links.map((l) => l.textContent)).toEqual(["Karne"]);
+    expect(links.map((l) => l.textContent)).toEqual(menu);
     expect(links[0]).toHaveAttribute("aria-current", "page");
     await loaded();
   });
@@ -213,6 +230,7 @@ describe("Karne ekranı", () => {
     const user = userEvent.setup();
     const order: Array<HTMLElement> = [
       screen.getByRole("link", { name: "Karne" }),
+      screen.getByRole("link", { name: "Teklif Hattı" }),
       screen.getByRole("button", { name: "Çıkış" }),
       screen.getByRole("button", { name: "Tekrar dene" }),
     ];
@@ -221,7 +239,7 @@ describe("Karne ekranı", () => {
       expect(el).toHaveFocus();
     }
     expect(document.querySelectorAll("a, button, input, select, textarea")).toHaveLength(order.length);
-    order[1]?.focus();
+    order[2]?.focus();
     await user.keyboard("{Enter}");
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });

@@ -80,7 +80,10 @@ func TestScorecardOnlyReads(t *testing.T) {
 		{"the service through an alias", "import identity \"" + id + "\"\nvar _ *identity.Service", "app.Service"},
 		{"a command's input", "import \"" + id + "\"\nvar _ app.LoginInput", "app.LoginInput"},
 		{"a dot import", "import . \"" + id + "\"\nvar _ HeaderView", "app.. "},
-		{"a module with no list", "import \"" + modulePath + "/internal/quotes/app\"\nvar _ app.Quote", "quotes/app.Quote"},
+		{"the open total of quotes", "import \"" + modulePath + "/internal/quotes/app\"\nvar _ app.OpenTotal", ""},
+		{"a command of quotes", "import \"" + modulePath + "/internal/quotes/app\"\nvar _ app.OpenQuoteInput", "quotes/app.OpenQuoteInput"},
+		{"a name of quotes not on its list", "import \"" + modulePath + "/internal/quotes/app\"\nvar _ app.Quote", "quotes/app.Quote"},
+		{"a module with no list", "import \"" + modulePath + "/internal/jobs/app\"\nvar _ app.Worker", "jobs/app.Worker"},
 	} {
 		root := t.TempDir()
 		write(t, root, "internal/scorecard/infra/a.go", "package infra\n"+c.src+"\n")

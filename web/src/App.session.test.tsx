@@ -12,6 +12,7 @@ const card = {
   user: { name: "Ayşe Yılmaz", role: "owner" },
   organization: { name: "Acme" },
   period: { year: 2026, quarter: 4, month: "2026-12" },
+  heroes: { quarter_target: null, open_quotes: null, month_net: null, overdue: null },
 };
 const warning = "Çıkış tamamlanamadı. Bağlantınızı kontrol edip yeniden deneyin.";
 

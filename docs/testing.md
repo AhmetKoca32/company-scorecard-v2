@@ -23,7 +23,7 @@ altına geçen Spotlight (`mdworker_shared`) işlerini check'in yetimi sayabilir
 | Katman | Araç | Neden |
 |---|---|---|
 | Go birim testleri | `testing` + `testify` (assert/require), tablo güdümlü | Standart kütüphane yeter; `testify` okunur doğrulama sağlar, lisansı serbesttir. |
-| Mülk testleri | `rapid` (`pgregory.net/rapid`) | Para dağıtımı ve bölme için: kural her girdi için doğru olmalı (taksit toplamı = sözleşme tutarı). |
+| Mülk testleri | stdlib `math/rand/v2`, sabit tohum | Toplam ve bölme için: kural her girdi için doğru olmalı (grupların toplamı = listenin toplamı). `rapid` seçilmişti; kurulmadı, lisansı (MPL-2.0) izinli değil (spec 0005, Q-10); taksit dağıtımı spec'inde yeniden değerlendirilir. |
 | Mimari testleri | `go list` tabanlı test (`internal/arch`) ya da `go-arch-lint` | `docs/architecture.md` içindeki 7 yasak bağımlılık için; ihlalde check kırmızı. |
 | Entegrasyon | `testcontainers-go`: PostgreSQL 16 ve Redis 7 | Her çalıştırma yeni bir veritabanıyla başlar; Ryuk konteyneri çalıştırma bitince konteynerleri temizler. |
 | Güvenlik paketi | Entegrasyon katmanında: BOLA/IDOR, RBAC matrisi, RLS, public token | Her PR'da koşar; başka kiracının kaydı her uçtan 404 döner. |
@@ -73,6 +73,9 @@ Weakening asserts, deleting, or skipping tests to reach green is forbidden. A re
   There an added item removes the expectation that it is refused, so that change is its own
   mini-spec (CHANGE lane, `workflows/change-request.md`) — even when a feature spec needs it —
   with `Supersedes: <NNNN>/AC-x` naming the shipped criterion; the shipped spec stays as it is;
+- this project's one exception: `scorecardMayUse` (`internal/arch`). Every new read of the scorecard adds a name to it
+  (ADR 0005); the plan's human approval is enough when the name is a read-only query and no shipped criterion pins the
+  list. The refused examples in the test stay (spec 0005, Q-4);
 - removing or loosening an expectation stays forbidden, and reordering an exact list changes
   behavior — it needs the criterion that orders it.
 

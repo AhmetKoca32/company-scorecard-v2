@@ -1,5 +1,5 @@
 /**
- * Ortak maketteki ("Şirket Karnesi: Ekranlar", sürüm 1798321005-1e32) renkler; bütün ekranlar bunları kullanır.
+ * Ortak maketteki ("Şirket Karnesi: Ekranlar", sürüm 1798323480-2af5) renkler; bütün ekranlar bunları kullanır.
  * CSS değişkenleri olarak uygulanır; kontrast testi aynı değerleri sınar.
  */
 export const colors = {
@@ -23,6 +23,17 @@ export const colors = {
   barSoft: "#2f6d63",
   bar: "#4f9c86",
   ghost: "#e4f2ec",
+  emptyLow: "#cfe3db",
+  emptyMid: "#a9d3c3",
+  emptyHigh: "#6fb59f",
+  // Kalan süre: grafikte (koyu bant) ve listede (beyaz kart)
+  chartLate: "#f2887a",
+  chartNear: "#f0bd5a",
+  bandStrong: "#e6f2ee",
+  late: "#b3261e",
+  near: "#875300",
+  /** Teklif formundaki "Yeni müşteri" bölümü */
+  panel: "#e4f2ec",
   accent: "#146552",
   onAccent: "#ffffff",
   fieldBorder: "#7b948e",
@@ -34,6 +45,9 @@ export const colors = {
   noticeBg: "#fdf4e0",
   noticeBorder: "#e3bd6e",
   noticeText: "#6b4300",
+  okBg: "#e4f2ec",
+  okBorder: "#8cc4ae",
+  okText: "#0f4c3e",
   disabledBg: "#cbd8d4",
   onDisabled: "#334b48",
 } as const;
@@ -58,6 +72,14 @@ export const textPairs: ReadonlyArray<readonly [ColorName, ColorName]> = [
   ["onDark", "navActive"],
   ["onDark", "band"],
   ["bandText", "band"],
+  ["bandStrong", "band"],
+  ["chartNear", "band"],
+  ["late", "card"],
+  ["near", "card"],
+  ["text", "panel"],
+  ["textMuted", "panel"],
+  ["late", "panel"],
+  ["okText", "okBg"],
 ];
 
 export function applyTheme(root: HTMLElement): void {

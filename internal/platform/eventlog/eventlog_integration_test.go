@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/db"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/eventlog"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/migrate"
@@ -44,5 +46,40 @@ func TestIntegrationEventLogAppendOnly(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "event_log is append-only") {
 			t.Errorf("%q must be rejected by the append-only trigger, got %v", stmt, err)
 		}
+	}
+}
+
+// An event written with AppendTx lives and dies with the caller's transaction.
+func TestIntegrationAppendTxFollowsTheTransaction(t *testing.T) {
+	ctx := t.Context()
+	pool, err := db.Open(ctx, pg.Start(t).AdminURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := migrate.Up(ctx, pool.Pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	for want, end := range map[string]func(pgx.Tx) error{
+		"kept":   func(tx pgx.Tx) error { return tx.Commit(ctx) },
+		"undone": func(tx pgx.Tx) error { return tx.Rollback(ctx) },
+	} {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := eventlog.AppendTx(ctx, tx, eventlog.Entry{OccurredAt: time.Now(), Kind: want}); err != nil {
+			t.Fatal(err)
+		}
+		if err := end(tx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var kinds []string
+	if err := pool.QueryRow(ctx, `select array_agg(kind) from event_log`).Scan(&kinds); err != nil {
+		t.Fatal(err)
+	}
+	if len(kinds) != 1 || kinds[0] != "kept" {
+		t.Fatalf("only the committed event may exist, got %v", kinds)
 	}
 }

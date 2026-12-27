@@ -108,12 +108,16 @@ func run() error {
 		TrustedProxies: auth.TrustedProxies, CookieSecure: auth.CookieSecure, Now: clk.Now,
 	})
 
-	scorecard, err := newScorecard(svc, clk)
+	quotesSvc, quotes, err := newQuotes(svc, pool.Pool, clk, cfg.QuoteWriteRatePerMinute)
+	if err != nil {
+		return err
+	}
+	scorecard, err := newScorecard(svc, quotesSvc, clk)
 	if err != nil {
 		return err
 	}
 
-	srv := server.NewHTTP(cfg.Addr, server.New(pool, identity.Routes, scorecard.Routes))
+	srv := server.NewHTTP(cfg.Addr, server.New(pool, identity.Routes, scorecard.Routes, quotes.Routes))
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	slog.Info("api listening", "addr", cfg.Addr)

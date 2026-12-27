@@ -23,7 +23,7 @@ aktivite/görev takibi, dış API.
 |---|---|---|---|
 | Company Scorecard | Şirket Karnesi | Ürünün adı | — |
 | Organization / Tenant | Kurum / Kiracı | İzolasyon birimi; tüm veriler bir kuruma aittir | "Customer" değildir |
-| Customer | Müşteri | Hafif kart: unvan, iletişim, etiketler | CRM kaydı değildir |
+| Customer | Müşteri | Hafif kart: unvan, iletişim, etiketler. Bir kurumda aynı unvan bir kez bulunur | CRM kaydı değildir. Unvan karşılaştırması büyük/küçük harfi, fazla boşluğu ve ı/i farkını gözetmez (IŞIK = ışık, İZMİR = Izmir) |
 | Quote | Teklif | `TKF-YYYY-NNN` kimlikli, sürümlü teklif | Revizyon ayrı teklif değildir |
 | Revision | Revizyon | Teklifin sürüm zincirindeki bir halka (R0, R1, …); salt-ekleme | Eski sürüm silinmez |
 | Job (contract) | İş (sözleşme) | Kazanılan teklifin dönüşümü; `İŞ-NNN` | Teklifsiz de açılabilir |

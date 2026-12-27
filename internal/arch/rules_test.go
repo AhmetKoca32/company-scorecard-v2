@@ -40,6 +40,7 @@ func layerOf(rel string) (module, layer string, ok bool) {
 // Logout(ctx, string, string) error, names nothing of the other package and is not caught.
 var scorecardMayUse = map[string]map[string]bool{
 	"identity": {"SessionView": true, "HeaderView": true, "ErrNotFound": true},
+	"quotes":   {"OpenTotal": true},
 }
 
 // usedNames lists the names a file uses of the package it imports as importPath. A dot import cannot
