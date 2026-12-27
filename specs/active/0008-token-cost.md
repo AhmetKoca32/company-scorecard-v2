@@ -1,6 +1,6 @@
 # Spec 0008 — Spec başına token maliyetini düşürmek
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0008-plan.md`
 - Self-critique: done
