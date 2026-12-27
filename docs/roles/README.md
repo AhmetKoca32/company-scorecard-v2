@@ -34,6 +34,10 @@ Start only after my confirmation.
    may share that independent session after a clean review (one-pass review,
    `workflows/segments.md`) — both audit, neither produces.
 
+In this project the single session that rules 1 and 6 allow in lite ends at the plan approval: once it is
+committed the agent stops and BUILD starts in a new session, unless the human says to go on
+(`docs/working-rules.md`, section 1). The independent review session stays required.
+
 ## The human's gates
 
 Roles produce and verify; the human decides. These are never delegated to an agent, in any mode:

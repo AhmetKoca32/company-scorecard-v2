@@ -33,6 +33,8 @@ concurrency, money, authorization, boundary values (typically 4–5 per spec), a
 criterion in a sensitive area (docs/domain.md) — one break per criterion proves it; break more
 only where a criterion holds several risky behaviors, each named. Name in the table which ones
 you broke.
+docs/working-rules.md (section 3) says how each break is recorded, which recorded breaks a
+later VERIFY round repeats, and when a live run is due.
 
 A fix round that skipped re-review (Low/Info only outside a sensitive area, or documents only):
 read its diff — anything beyond the finding is a finding. Each deferred finding has its entry

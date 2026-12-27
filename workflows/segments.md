@@ -7,6 +7,10 @@ condition, does its work with the referenced prompt, stops at its gate, and ends
 
 **Segments always stop; /new-feature flows only as far as the mode allows.**
 
+This project stops once more: when the plan approval is committed, a human's or `auto`, the agent stops in
+every flow and BUILD starts in a new session unless the human says to go on, also where this file says
+"goes on" (`docs/working-rules.md`, section 1).
+
 Who calls a segment depends on the mode. In **lite**, the human runs `/new-feature`, which calls
 these segments in turn and asks at each human gate — calling a segment directly is for resuming at a
 specific gate. In **strict**, each role runs its own segment command in its own session.

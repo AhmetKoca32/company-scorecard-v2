@@ -12,3 +12,5 @@ specs/TEMPLATE-mini.md, spec approval, handoff, STOP; lite → chain /analyze (m
 gate. One decision per gate message
 (workflows/segments.md, Contract, Gate). Entry checks stay: the plan gate is never skipped. One-pass review
 (workflows/segments.md, "The chainer") may join /review and /verify when its conditions hold.
+In lite, once the plan approval is committed, a human's or auto, stop with the ready message; /build starts in a
+new session unless the human says to go on (docs/working-rules.md, section 1).
