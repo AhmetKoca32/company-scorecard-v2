@@ -118,6 +118,9 @@ func TestIntegrationRuntimeRoleGuard(t *testing.T) {
 			`alter table quote_revisions enable row level security`, "row-level security is off on quote_revisions"},
 		{"quote_counters without row-level security", `alter table quote_counters disable row level security`,
 			`alter table quote_counters enable row level security`, "row-level security is off on quote_counters"},
+		// the table of spec 0007
+		{"quote_changes without row-level security", `alter table quote_changes disable row level security`,
+			`alter table quote_changes enable row level security`, "row-level security is off on quote_changes"},
 	} {
 		if _, err := owner.Exec(ctx, c.breakIt); err != nil {
 			t.Fatal(err)
