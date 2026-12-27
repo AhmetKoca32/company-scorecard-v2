@@ -36,7 +36,7 @@ aktivite/görev takibi, dış API.
 | Actual | Gerçekleşme | Hedefe karşı tahsil edilen gelir | Elle girilmez |
 | Scorecard (Karne) | Karne | Hesaplanan görünüm: hedef vs gerçekleşme, açık hat, gelir−gider, geciken tahsilat, projeksiyon | Varlık/tablo değildir |
 | Pipeline | Teklif Hattı | Açık tekliflerin görünümü | — |
-| Win rate | Kazanma oranı | KAZANILDI / sonuçlanan teklifler | — |
+| Win rate | Kazanma oranı | Kazanılan ÷ (kazanılan + kaybedilen); vazgeçilen girmez. Sonuç çeyreğine göre, hem adetle hem tutarla | — |
 | Public quote link | Public teklif bağlantısı | Token'lı, kimliksiz teklif görüntüleme/onay yüzeyi | İç API değildir |
 | Rate limiting | Hız sınırı | Kötüye kullanıma karşı istek sınırı | — |
 | Cache invalidation | Önbellek geçersiz kılma | Yazan komut sonrası ilgili karne anahtarlarını düşürme | — |
@@ -44,7 +44,14 @@ aktivite/görev takibi, dış API.
 
 ## Business rules
 - **BR-1** Teklif kimliği `TKF-YYYY-NNN` (kurum başına sayaç). Durumlar: TASLAK → GÖNDERİLDİ → (REVİZYONDA ⇄ GÖNDERİLDİ)
-  → KAZANILDI | KAYBEDİLDİ | VAZGEÇİLDİ.
+  → KAZANILDI | KAYBEDİLDİ | VAZGEÇİLDİ. Tabloda olmayan geçiş reddedilir; sonuç geri alınamaz (spec 0007).
+
+  | Durum | Gönderildi işaretle | Revizyon ekle | Kazanıldı | Kaybedildi | Vazgeçildi |
+  |---|---|---|---|---|---|
+  | TASLAK | GÖNDERİLDİ | TASLAK kalır | — | — | VAZGEÇİLDİ |
+  | GÖNDERİLDİ | — | REVİZYONDA | KAZANILDI | KAYBEDİLDİ | VAZGEÇİLDİ |
+  | REVİZYONDA | GÖNDERİLDİ | REVİZYONDA kalır | — | KAYBEDİLDİ | VAZGEÇİLDİ |
+
 - **BR-2** Revizyon ayrı kayıt değil, aynı teklifin sürüm zinciridir (R0, R1, …). Salt-ekleme: eski sürüm silinmez ya da
   değiştirilmez; son sürüm geçerlidir.
 - **BR-3** KAYBEDİLDİ zorunlu bir kayıp nedeni koduyla kapanır (fiyat / rakip / zamanlama / diğer); kazanma oranı raporunu besler.
