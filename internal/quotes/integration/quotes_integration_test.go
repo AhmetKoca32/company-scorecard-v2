@@ -918,7 +918,8 @@ func TestIntegrationQuoteLogsHoldNoPersonalData(t *testing.T) {
 	if err := s.admin.QueryRow(t.Context(), `select coalesce(string_agg(e::text, ' '), '') from event_log e`).Scan(&events); err != nil || !strings.Contains(events, "quote_opened") {
 		t.Fatalf("events: %s, %v", events, err)
 	}
-	for _, secret := range []string{"Gizli", "zeynep", "0555", "gizlietiket", "7654321", "7.654.321", "765432100"} {
+	// The phone is looked for with its spaces: four bare digits turn up in random ids by chance.
+	for _, secret := range []string{"Gizli", "zeynep", "0555 123", "123 45 67", "gizlietiket", "7654321", "7.654.321", "765432100"} {
 		if strings.Contains(logs, secret) || strings.Contains(events, secret) {
 			t.Errorf("%q was logged", secret)
 		}
