@@ -23,3 +23,5 @@ request: $ARGUMENTS
      Approved spec, /build needs the filled "Approved by / on" line — the plan gate is never
      skipped in this lane. One-pass review (workflows/segments.md, "The chainer") may join
      /review and /verify in the `reviewer` subagent when its conditions hold.
+     Once the plan approval is committed, a human's or auto, stop with the ready message; /build starts in a
+     new session unless the human says to go on (docs/working-rules.md, section 1).

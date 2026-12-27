@@ -15,3 +15,5 @@ Rule: Segments always stop; /new-feature flows only as far as the mode allows.
   REVIEW, hand off to the `reviewer` custom agent (or a fresh chat) and bring the findings back
   for triage before any fixes. One-pass review (workflows/segments.md, "The chainer") may join
   /review and /verify there when its conditions hold.
+  Once the plan approval is committed, a human's or auto, stop with the ready message; /build starts in a
+  new session unless the human says to go on (docs/working-rules.md, section 1).
