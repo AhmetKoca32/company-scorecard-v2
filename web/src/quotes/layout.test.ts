@@ -23,6 +23,11 @@ describe("Teklif Hattı düzen kuralları", () => {
     expect(base).toMatch(/\.q-table \{[^}]*overflow-x: auto/);
   });
 
+  it("uzun toplam masaüstünde küçülür, telefonda aynı kalır", () => {
+    expect(wide).toMatch(/\.q-sum\.q-long \{ font-size: 44px; \}/);
+    expect(base).not.toContain("q-long");
+  });
+
   it("çubuk boyu tutarın payıyla orantılıdır", () => {
     expect(base).toMatch(/\.q-bar \{ height: calc\(var\(--share\) \* 118px\)/);
   });

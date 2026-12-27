@@ -67,6 +67,8 @@
   .q-summary { margin-top: 26px; display: flex; flex-wrap: wrap; align-items: flex-start; }
   .q-total { flex: 1 1 340px; min-width: 0; }
   .q-sum { font-size: 62px; line-height: 1.08; }
+  /* Grafik yanına en dar geldiğinde (1170 px) toplama 341 px kalır; on iki hane de tek satıra sığar. */
+  .q-sum.q-long { font-size: 44px; }
   .q-chart { flex: 1.1 1 480px; min-width: 0; }
   .q-chart ul { flex-wrap: nowrap; gap: 18px; }
   .q-chart li { flex-basis: 0; }

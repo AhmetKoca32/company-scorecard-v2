@@ -132,11 +132,12 @@ export default function QuotesPage({ onSignOut, onExpired }: Props) {
 
 function Summary({ list }: { list: QuoteList }) {
   const soon = list.expiry.find((g) => g.group === "within_7");
+  const sum = fullAmount(list.total_kurus); // yüz milyon ve üstü masaüstünde küçük yazılır
   return (
     <div className="q-summary">
       <div className="q-total">
         <p className="sc-sub">{list.own_only ? texts.ownTotal : texts.total}</p>
-        <p className="q-sum">{fullAmount(list.total_kurus)}</p>
+        <p className={sum.length > 11 ? "q-sum q-long" : "q-sum"}>{sum}</p>
         <p className="sc-sub">{openCount(list.count)}</p>
         {soon && soon.count > 0 && (
           <p className="q-soon">

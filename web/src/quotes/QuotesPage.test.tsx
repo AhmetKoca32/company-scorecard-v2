@@ -62,6 +62,15 @@ describe("Teklif Hattı listesi", () => {
     expect(screen.queryByText("Açık teklif toplamı")).not.toBeInTheDocument();
   });
 
+  it.each([
+    [99_999_999, "₺99.999.999", false],
+    [100_000_000, "₺100.000.000", true],
+    [5_999_999_994, "₺5.999.999.994", true],
+  ])("%i TL toplam tam yazılır; yüz milyondan itibaren küçülür", async (tl, text, long) => {
+    await showList({ total_kurus: tl * 100 });
+    expect(screen.getByText(text).classList.contains("q-long")).toBe(long);
+  });
+
   it("finansta + Yeni Teklif yoktur, boş liste metni de farklıdır", async () => {
     show(() => ok(emptyList({ may_open: false, user: { name: "M", role: "finance" } })));
     expect(await screen.findByText("Teklif açıldığında burada görünür.")).toBeInTheDocument();
