@@ -898,6 +898,14 @@ func TestIntegrationQuoteLogsHoldNoPersonalData(t *testing.T) {
 	send(http.StatusConflict)
 	c := s.customer(t, u, "Başka")
 	s.open(t, u, c, "Gizli Başlık", 7_654_321, "2027-01-31")
+	// a failure while the quote is being written, with its title and amount at hand
+	s.exec(t, `revoke insert on quote_revisions from scorecard_app`)
+	if a := s.send(t, u, http.MethodPost, quotesPath, s.newKey(), quoteBody(c, "Gizli Başlık", 7_654_321, "2027-01-31")); a.code != http.StatusInternalServerError {
+		t.Fatalf("quote: %d %s", a.code, a.body)
+	}
+	if logs := s.logs.String(); !strings.Contains(logs, "quotes: revision") {
+		t.Fatalf("the failed write was not captured: %s", logs)
+	}
 	s.exec(t, `revoke select, insert on customers from scorecard_app`)
 	send(http.StatusInternalServerError)
 
