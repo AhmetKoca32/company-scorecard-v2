@@ -717,22 +717,38 @@ func TestIntegrationQuoteTablesAreTenantBound(t *testing.T) {
 			}
 		}
 	}
+	insertCustomer := `insert into customers (id, organization_id, title, title_key, contact_name, email, phone, tags, created_by, request_key, created_at)
+		values (gen_random_uuid(), $1, 'x', sha256('x'), '', '', '', '{}', $2, gen_random_uuid(), now())`
 	insertQuote := `insert into quotes (id, organization_id, customer_id, title, year, seq, status, responsible_id, created_by, request_key, created_at)
-		values (gen_random_uuid(), $1, $2, 'x', 2027, 900, 'draft', $3, $3, gen_random_uuid(), now())`
+		values (gen_random_uuid(), $1, $2, 'x', 2027, 900, 'draft', $3, $4, gen_random_uuid(), now())`
+	insertRevision := `insert into quote_revisions values ($1, $2, 1, 100, '2027-01-31', $3, now())`
+	quoteOf := func(org string) (id string) {
+		if err := s.admin.QueryRow(ctx, `select id from quotes where organization_id = $1 limit 1`, org).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	qa, qb := quoteOf(a), quoteOf(b)
+	// Each composite key has a case only that key can refuse, and is named: another refusal does not count.
 	for name, c := range map[string]struct {
-		sql  string
-		args []any
-		want string
+		sql              string
+		args             []any
+		want, constraint string
 	}{
-		"a row for B":           {insertQuote, []any{b, cb, ub.id}, "42501"},
-		"B's customer":          {insertQuote, []any{a, cb, ua.id}, "23503"},
-		"B's user":              {insertQuote, []any{a, ca, ub.id}, "23503"},
-		"B's counter":           {`insert into quote_counters values ($1, 2030, 1)`, []any{b}, "42501"},
-		"a revision of B's own": {`insert into quote_revisions select $1, id, 1, 100, '2027-01-31', $2, now() from quotes limit 1`, []any{b, ub.id}, "42501"},
+		"a row for B":           {insertQuote, []any{b, cb, ub.id, ub.id}, "42501", ""},
+		"B's customer":          {insertQuote, []any{a, cb, ua.id, ua.id}, "23503", "quotes_customer_fk"},
+		"B's user responsible":  {insertQuote, []any{a, ca, ub.id, ua.id}, "23503", "quotes_responsible_fk"},
+		"a quote by B's user":   {insertQuote, []any{a, ca, ua.id, ub.id}, "23503", "quotes_created_by_fk"},
+		"a customer by B's":     {insertCustomer, []any{a, ub.id}, "23503", "customers_created_by_fk"},
+		"a revision of B's":     {insertRevision, []any{a, qb, ua.id}, "23503", "quote_revisions_quote_fk"},
+		"a revision by B's":     {insertRevision, []any{a, qa, ub.id}, "23503", "quote_revisions_created_by_fk"},
+		"B's counter":           {`insert into quote_counters values ($1, 2030, 1)`, []any{b}, "42501", ""},
+		"a revision of B's own": {`insert into quote_revisions select $1, id, 1, 100, '2027-01-31', $2, now() from quotes limit 1`, []any{b, ub.id}, "42501", ""},
 	} {
 		err := tenant.WithTx(ctx, s.runtime, a, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, c.sql, c.args...); return err })
-		if sqlState(err) != c.want {
-			t.Errorf("inside A, %s: want %s, got %v", name, c.want, err)
+		var pe *pgconn.PgError
+		if !errors.As(err, &pe) || pe.Code != c.want || pe.ConstraintName != c.constraint {
+			t.Errorf("inside A, %s: want %s %s, got %v", name, c.want, c.constraint, err)
 		}
 	}
 	err := tenant.WithTx(ctx, s.runtime, a, func(tx pgx.Tx) error {
