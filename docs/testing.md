@@ -73,9 +73,12 @@ Weakening asserts, deleting, or skipping tests to reach green is forbidden. A re
   There an added item removes the expectation that it is refused, so that change is its own
   mini-spec (CHANGE lane, `workflows/change-request.md`) — even when a feature spec needs it —
   with `Supersedes: <NNNN>/AC-x` naming the shipped criterion; the shipped spec stays as it is;
-- this project's one exception: `scorecardMayUse` (`internal/arch`). Every new read of the scorecard adds a name to it
+- this project's standing exception: `scorecardMayUse` (`internal/arch`). Every new read of the scorecard adds a name to it
   (ADR 0005); the plan's human approval is enough when the name is a read-only query and no shipped criterion pins the
   list. The refused examples in the test stay (spec 0005, Q-4);
+- a second exception, for spec 0007 only (human decision, 2026-12-27): the role matrix got the column of the new operation
+  `change_quote`, and the quote statuses got the values of that spec's transition table, without a mini-spec. No role cell
+  that was refused before is opened, and an unknown status is still refused. The next addition needs its own mini-spec;
 - removing or loosening an expectation stays forbidden, and reordering an exact list changes
   behavior — it needs the criterion that orders it.
 

@@ -68,6 +68,22 @@ type fakeUsers struct {
 	// headers is keyed like profiles.
 	headers map[string]app.HeaderView
 	calls   struct{ profile, foreign int }
+	// named is what NamesByID was last asked for.
+	named struct {
+		org string
+		ids []string
+	}
+}
+
+func (f *fakeUsers) NamesByID(_ context.Context, org string, ids []string) (map[string]string, error) {
+	f.named.org, f.named.ids = org, ids
+	out := map[string]string{}
+	for _, id := range ids {
+		if p, ok := f.profiles[org+"/"+id]; ok {
+			out[id] = p.Name
+		}
+	}
+	return out, f.profileErr
 }
 
 func (f *fakeUsers) ProfileByID(_ context.Context, org, id string) (domain.Profile, error) {

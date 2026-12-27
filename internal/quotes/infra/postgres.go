@@ -147,30 +147,38 @@ func (p *Postgres) OpenQuote(ctx context.Context, q app.NewQuote) error {
 	})
 }
 
-// quoteSelect reads quotes with their revision in force, the last one of the chain.
-const quoteSelect = `select q.id, q.title, q.year, q.seq, q.status, q.responsible_id, q.created_at,
-		c.id, c.title, r.rev, r.amount_kurus, r.valid_until
-	from quotes q
+// quoteColumns are what scanQuote reads.
+const quoteColumns = `q.id, q.title, q.year, q.seq, q.status, q.version, q.responsible_id, q.created_at,
+		c.id, c.title, r.rev, r.amount_kurus, r.valid_until`
+
+// lastRevision joins quotes with their customer and their revision in force, the last one of the chain.
+const lastRevision = `
 	join customers c on c.organization_id = q.organization_id and c.id = q.customer_id
 	join lateral (select rev, amount_kurus, valid_until from quote_revisions v
-		where v.organization_id = q.organization_id and v.quote_id = q.id order by v.rev desc limit 1) r on true
+		where v.organization_id = q.organization_id and v.quote_id = q.id order by v.rev desc limit 1) r on true`
+
+const quoteSelect = `select ` + quoteColumns + ` from quotes q` + lastRevision + `
 	where q.organization_id = $1 and `
 
-func scanQuote(r pgx.Row) (app.Quote, error) {
+func scanQuote(r pgx.Row, more ...any) (app.Quote, error) {
 	var q app.Quote
 	var status string
 	var amount int64
-	err := r.Scan(&q.ID, &q.Title, &q.Year, &q.Seq, &status, &q.ResponsibleID, &q.CreatedAt,
-		&q.CustomerID, &q.CustomerTitle, &q.Rev, &amount, &q.ValidUntil)
+	err := r.Scan(append([]any{&q.ID, &q.Title, &q.Year, &q.Seq, &status, &q.Version, &q.ResponsibleID, &q.CreatedAt,
+		&q.CustomerID, &q.CustomerTitle, &q.Rev, &amount, &q.ValidUntil}, more...)...)
 	q.Status, q.Amount = domain.QuoteStatus(status), domain.Money(amount)
 	return q, err
 }
 
-// QuoteByRequest finds the quote a user's earlier request opened.
+// QuoteByRequest finds the quote a user's earlier request opened, with the R0 it was opened with: the
+// request is compared with that one, whatever revisions came after.
 func (p *Postgres) QuoteByRequest(ctx context.Context, a app.Actor, key string) (app.Quote, error) {
 	var q app.Quote
 	err := tenant.WithTx(ctx, p.pool, a.OrganizationID, func(tx pgx.Tx) (err error) {
-		q, err = scanQuote(tx.QueryRow(ctx, quoteSelect+`q.created_by = $2 and q.request_key = $3`, a.OrganizationID, a.UserID, key))
+		q, err = scanQuote(tx.QueryRow(ctx, `select `+quoteColumns+` from quotes q
+			join customers c on c.organization_id = q.organization_id and c.id = q.customer_id
+			join quote_revisions r on r.organization_id = q.organization_id and r.quote_id = q.id and r.rev = 0
+			where q.organization_id = $1 and q.created_by = $2 and q.request_key = $3`, a.OrganizationID, a.UserID, key))
 		return noRow(err)
 	})
 	return q, err
@@ -189,10 +197,7 @@ func openStatuses() []string {
 func (p *Postgres) OpenQuotes(ctx context.Context, orgID, responsibleID string) ([]app.Quote, error) {
 	out := []app.Quote{}
 	err := tenant.WithTx(ctx, p.pool, orgID, func(tx pgx.Tx) error {
-		sql, args := quoteSelect+`q.status = any($2)`, []any{orgID, openStatuses()}
-		if responsibleID != "" {
-			sql, args = sql+` and q.responsible_id = $3`, append(args, responsibleID)
-		}
+		sql, args := ofResponsible(quoteSelect+`q.status = any($2)`, []any{orgID, openStatuses()}, responsibleID)
 		rows, err := tx.Query(ctx, sql+` order by q.created_at desc, q.year desc, q.seq desc`, args...)
 		if err != nil {
 			return err

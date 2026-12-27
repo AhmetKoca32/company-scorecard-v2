@@ -19,7 +19,7 @@ import (
 )
 
 // newQuotes wires customers and quotes: identity's sessions guard the routes and name the actor.
-func newQuotes(identity *app.Service, pool *pgxpool.Pool, clk clock.Clock, writesPerMinute int) (*qapp.Service, *qhttp.Handler, error) {
+func newQuotes(identity *app.Service, pool *pgxpool.Pool, clk clock.Clock, writesPerMinute, detailsPerMinute int) (*qapp.Service, *qhttp.Handler, error) {
 	svc, err := qapp.NewService(qapp.Deps{
 		Store: qinfra.NewPostgres(pool), Actors: qinfra.NewActors(identity), TitleKeys: qinfra.TitleKeys{},
 		Attempts: qinfra.NewAttempts(eventlog.NewWriter(pool), clk), Clock: clk, IDs: infra.IDs{},
@@ -34,7 +34,8 @@ func newQuotes(identity *app.Service, pool *pgxpool.Pool, clk clock.Clock, write
 			v, ok := idhttp.SessionFrom(ctx)
 			return qapp.Actor{UserID: v.UserID, OrganizationID: v.OrganizationID}, ok
 		},
-		Writes: ratelimit.New(clk, writesPerMinute, time.Minute, limiterKeys),
+		Writes:  ratelimit.New(clk, writesPerMinute, time.Minute, limiterKeys),
+		Details: ratelimit.New(clk, detailsPerMinute, time.Minute, limiterKeys),
 	})
 	return svc, h, err
 }

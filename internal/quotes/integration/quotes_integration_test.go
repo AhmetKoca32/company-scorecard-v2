@@ -118,6 +118,7 @@ func start(t *testing.T) *stack {
 	}
 	auth := func(next http.Handler) http.Handler { return idhttp.RequireAuth(tokens{}, next) }
 	quotesHTTP, err := qhttp.New(qhttp.Options{Service: quotes, Auth: auth, Log: log, Writes: ratelimit.New(clock.Real{}, 10_000, time.Minute, 100),
+		Details: ratelimit.New(clock.Real{}, 10_000, time.Minute, 100),
 		Actor: func(ctx context.Context) (qapp.Actor, bool) {
 			v, ok := idhttp.SessionFrom(ctx)
 			return qapp.Actor{UserID: v.UserID, OrganizationID: v.OrganizationID}, ok
@@ -286,13 +287,14 @@ type list struct {
 		Total int64 `json:"total_kurus"`
 		Count int
 	}
-	Quotes []struct {
-		Number, Title, Customer, Status string
-		Rev                             int
-		Amount                          int64  `json:"amount_kurus"`
-		ValidUntil                      string `json:"valid_until"`
-		DaysLeft                        int    `json:"days_left"`
-		AgeDays                         int    `json:"age_days"`
+	HasClosed bool `json:"has_closed"`
+	Quotes    []struct {
+		ID, Number, Title, Customer, Status string
+		Rev                                 int
+		Amount                              int64  `json:"amount_kurus"`
+		ValidUntil                          string `json:"valid_until"`
+		DaysLeft                            int    `json:"days_left"`
+		AgeDays                             int    `json:"age_days"`
 	}
 }
 
@@ -452,8 +454,17 @@ func TestIntegrationRevisionsAreAppendOnly(t *testing.T) {
 	s := start(t)
 	u := s.user(t, s.org(t, "Acme", ""), "o@example.com", domain.RoleOwner)
 	s.open(t, u, s.customer(t, u, "Aras"), "Depo", 1, "2027-01-31")
-	for _, stmt := range []string{`update quote_revisions set amount_kurus = 200`, `delete from quote_revisions`, `truncate quote_revisions`} {
-		if _, err := s.admin.Exec(t.Context(), stmt); err == nil || !strings.Contains(err.Error(), "quote_revisions is append-only") {
+	s.change(t, u, s.list(t, u).Quotes[0].ID, "send", "")
+	for _, c := range []struct{ stmt, refusal string }{
+		{`update quote_revisions set amount_kurus = 200`, "quote_revisions is append-only"},
+		{`delete from quote_revisions`, "quote_revisions is append-only"},
+		{`truncate quote_revisions`, "quote_revisions is append-only"},
+		{`update quote_changes set note = 'x'`, "quote_changes is append-only"},
+		{`delete from quote_changes`, "quote_changes is append-only"},
+		{`truncate quote_changes`, "quote_changes is append-only"},
+	} {
+		stmt := c.stmt
+		if _, err := s.admin.Exec(t.Context(), stmt); err == nil || !strings.Contains(err.Error(), c.refusal) {
 			t.Errorf("owner, %q: %v", stmt, err)
 		}
 		err := tenant.WithTx(t.Context(), s.runtime, u.org, func(tx pgx.Tx) error { _, err := tx.Exec(t.Context(), stmt); return err })
@@ -599,15 +610,18 @@ func TestIntegrationQuoteRoles(t *testing.T) {
 	s.open(t, owner, c, "Sahibin teklifi", 1_000, "2027-01-31")
 	s.open(t, sales, c, "Satışın teklifi", 10, "2027-01-31")
 
-	for role, want := range map[domain.Role][4]bool{ // read customers, add, read quotes, open
-		domain.RoleOwner: {true, true, true, true}, domain.RoleSales: {true, true, true, true},
-		domain.RoleFinance: {true, false, true, false}, domain.RoleViewer: {},
+	own := map[domain.Role]string{domain.RoleOwner: s.list(t, owner).Quotes[1].ID, domain.RoleSales: s.list(t, sales).Quotes[0].ID}
+	own[domain.RoleFinance], own[domain.RoleViewer] = own[domain.RoleOwner], own[domain.RoleOwner]
+	for role, want := range map[domain.Role][5]bool{ // read customers, add, read quotes, open, change one
+		domain.RoleOwner: {true, true, true, true, true}, domain.RoleSales: {true, true, true, true, true},
+		domain.RoleFinance: {true, false, true, false, false}, domain.RoleViewer: {},
 	} {
 		for i, a := range []answer{
 			s.get(t, users[role], customersPath),
 			s.send(t, users[role], http.MethodPost, customersPath, s.newKey(), `{"title":"Yeni `+string(role)+`"}`),
 			s.get(t, users[role], quotesPath),
 			s.send(t, users[role], http.MethodPost, quotesPath, s.newKey(), quoteBody(c, "Yeni", 1, "2027-01-31")),
+			s.send(t, users[role], http.MethodPost, quotesPath+"/"+own[role]+"/send", s.newKey(), `{"version":0}`),
 		} {
 			if want[i] {
 				if a.code/100 != 2 {
@@ -701,8 +715,13 @@ func TestIntegrationQuoteTablesAreTenantBound(t *testing.T) {
 	s.open(t, ua, ca, "a", 1, "2027-01-31")
 	s.open(t, ub, cb, "b", 1, "2027-01-31")
 	s.open(t, ub, cb, "b", 1, "2027-01-31")
+	for _, u := range []user{ua, ub} { // each quote has one change
+		for _, q := range s.list(t, u).Quotes {
+			s.change(t, u, q.ID, "send", "")
+		}
+	}
 	ctx := t.Context()
-	for table, inB := range map[string]int{"customers": 1, "quotes": 2, "quote_revisions": 2, "quote_counters": 1} {
+	for table, inB := range map[string]int{"customers": 1, "quotes": 2, "quote_revisions": 2, "quote_counters": 1, "quote_changes": 2} {
 		var n int
 		if err := s.runtime.QueryRow(ctx, `select count(*) from `+table).Scan(&n); err != nil || n != 0 {
 			t.Errorf("%s without a tenant: %d rows, %v", table, n, err)
@@ -721,7 +740,9 @@ func TestIntegrationQuoteTablesAreTenantBound(t *testing.T) {
 		values (gen_random_uuid(), $1, 'x', sha256('x'), '', '', '', '{}', $2, gen_random_uuid(), now())`
 	insertQuote := `insert into quotes (id, organization_id, customer_id, title, year, seq, status, responsible_id, created_by, request_key, created_at)
 		values (gen_random_uuid(), $1, $2, 'x', 2027, 900, 'draft', $3, $4, gen_random_uuid(), now())`
-	insertRevision := `insert into quote_revisions values ($1, $2, 1, 100, '2027-01-31', $3, now())`
+	insertRevision := `insert into quote_revisions values ($1, $2, 1, 100, '2027-01-31', $3, now(), 'not')`
+	insertChange := `insert into quote_changes (organization_id, quote_id, version, operation, from_status, to_status, rev, actor_id, request_key, created_at)
+		values ($1, $2, 9, 'send', 'draft', 'sent', 0, $3, gen_random_uuid(), now())`
 	quoteOf := func(org string) (id string) {
 		if err := s.admin.QueryRow(ctx, `select id from quotes where organization_id = $1 limit 1`, org).Scan(&id); err != nil {
 			t.Fatal(err)
@@ -743,7 +764,10 @@ func TestIntegrationQuoteTablesAreTenantBound(t *testing.T) {
 		"a revision of B's":     {insertRevision, []any{a, qb, ua.id}, "23503", "quote_revisions_quote_fk"},
 		"a revision by B's":     {insertRevision, []any{a, qa, ub.id}, "23503", "quote_revisions_created_by_fk"},
 		"B's counter":           {`insert into quote_counters values ($1, 2030, 1)`, []any{b}, "42501", ""},
-		"a revision of B's own": {`insert into quote_revisions select $1, id, 1, 100, '2027-01-31', $2, now() from quotes limit 1`, []any{b, ub.id}, "42501", ""},
+		"a revision of B's own": {`insert into quote_revisions select $1, id, 1, 100, '2027-01-31', $2, now(), 'not' from quotes limit 1`, []any{b, ub.id}, "42501", ""},
+		"a change for B":        {insertChange, []any{b, qb, ub.id}, "42501", ""},
+		"a change of B's quote": {insertChange, []any{a, qb, ua.id}, "23503", "quote_changes_quote_fk"},
+		"a change by B's user":  {insertChange, []any{a, qa, ub.id}, "23503", "quote_changes_actor_fk"},
 	} {
 		err := tenant.WithTx(ctx, s.runtime, a, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, c.sql, c.args...); return err })
 		var pe *pgconn.PgError
@@ -755,6 +779,16 @@ func TestIntegrationQuoteTablesAreTenantBound(t *testing.T) {
 		tag, err := tx.Exec(ctx, `update quote_counters set last_seq = 500 where organization_id = $1`, b)
 		if err == nil && tag.RowsAffected() != 0 {
 			err = errors.New("A moved B's counter")
+		}
+		return err
+	})
+	if err != nil {
+		t.Error(err)
+	}
+	err = tenant.WithTx(ctx, s.runtime, a, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `update quotes set status = 'lost', version = version + 1 where id = $1`, qb)
+		if err == nil && tag.RowsAffected() != 0 {
+			err = errors.New("A changed B's quote")
 		}
 		return err
 	})

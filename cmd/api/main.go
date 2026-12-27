@@ -108,7 +108,7 @@ func run() error {
 		TrustedProxies: auth.TrustedProxies, CookieSecure: auth.CookieSecure, Now: clk.Now,
 	})
 
-	quotesSvc, quotes, err := newQuotes(svc, pool.Pool, clk, cfg.QuoteWriteRatePerMinute)
+	quotesSvc, quotes, err := newQuotes(svc, pool.Pool, clk, cfg.QuoteWriteRatePerMinute, cfg.QuoteDetailRatePerMinute)
 	if err != nil {
 		return err
 	}

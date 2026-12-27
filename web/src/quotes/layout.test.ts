@@ -23,6 +23,11 @@ describe("Teklif Hattı düzen kuralları", () => {
     expect(base).toMatch(/\.q-table \{[^}]*overflow-x: auto/);
   });
 
+  it("sürüm tablosu da kendi kartını kaydırır; durum etiketi bölünmez", () => {
+    expect(base).toMatch(/\.q-scroll \{ overflow-x: auto; \}/);
+    expect(base).toMatch(/\.q-chip \{[^}]*white-space: nowrap/);
+  });
+
   it("uzun toplam masaüstünde küçülür, telefonda aynı kalır", () => {
     expect(wide).toMatch(/\.q-sum\.q-long \{ font-size: 44px; \}/);
     expect(base).not.toContain("q-long");

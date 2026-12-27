@@ -1,6 +1,7 @@
+import type { ClosedList, ClosedRow, QuoteDetail, Revision } from "../api/quoteLifecycle";
 import type { QuoteList, QuoteRow } from "../api/quotes";
 
-/** Yalnız testler için: sunucunun liste yanıtı. */
+/** Yalnız testler için: sunucunun liste, ayrıntı ve sonuçlanan yanıtları. */
 export const row = (over: Partial<QuoteRow> = {}): QuoteRow => ({
   id: "q6",
   number: "TKF-2026-006",
@@ -22,9 +23,11 @@ export const quoteList = (over: Partial<QuoteList> = {}): QuoteList => ({
   organization: { name: "Acme Ltd" },
   own_only: false,
   may_open: true,
+  has_closed: false,
   today: "2026-12-27",
   default_valid_until: "2027-01-26",
   last_valid_until: "2028-12-27",
+  day_ends_in_seconds: 36_000,
   total_kurus: 166_000_000,
   count: 4,
   expiry: [
@@ -44,3 +47,91 @@ export const quoteList = (over: Partial<QuoteList> = {}): QuoteList => ({
 
 export const emptyList = (over: Partial<QuoteList> = {}): QuoteList =>
   quoteList({ total_kurus: 0, count: 0, quotes: [], expiry: quoteList().expiry.map((g) => ({ ...g, ...empty })), ...over });
+
+export const quoteId = "01900000-0000-7000-8000-000000000013";
+
+const revision = (over: Partial<Revision>): Revision => ({
+  rev: 0,
+  amount_kurus: 52_000_000,
+  valid_until: "2027-01-20",
+  note: null,
+  author: "Aslı Demir",
+  added_on: "2026-12-21",
+  ...over,
+});
+
+/** Gönderilmiş, bir kez revize edilmiş teklif; bütün işlemler yapılabilir. */
+export const detail = (over: Partial<QuoteDetail> = {}): QuoteDetail => ({
+  user: { name: "Ayşe Yılmaz", role: "owner" },
+  organization: { name: "Acme Ltd" },
+  today: "2026-12-27",
+  default_valid_until: "2027-01-26",
+  last_valid_until: "2028-12-27",
+  day_ends_in_seconds: 36_000,
+  id: quoteId,
+  number: "TKF-2026-013",
+  version: 3,
+  rev: 1,
+  title: "Yıllık Bakım Sözleşmesi",
+  customer: "Kuzey Enerji",
+  amount_kurus: 49_500_000,
+  status: "sent",
+  days_left: 24,
+  responsible: "Aslı Demir",
+  opened_on: "2026-12-21",
+  status_since: "2026-12-26",
+  revisions: [revision({ rev: 1, amount_kurus: 49_500_000, note: "Bakım ziyareti ayda bire indirildi.", author: "Can Er", added_on: "2026-12-23" }), revision({})],
+  closing: null,
+  actions: { send: false, revise: true, outcomes: ["won", "lost", "abandoned"] },
+  ...over,
+});
+
+export const draftDetail = (over: Partial<QuoteDetail> = {}): QuoteDetail =>
+  detail({ version: 0, rev: 0, amount_kurus: 52_000_000, status: "draft", status_since: "2026-12-21", revisions: [revision({})], actions: { send: true, revise: true, outcomes: ["abandoned"] }, ...over });
+
+export const revisingDetail = (over: Partial<QuoteDetail> = {}): QuoteDetail =>
+  detail({ status: "revising", actions: { send: true, revise: true, outcomes: ["lost", "abandoned"] }, ...over });
+
+export const lostDetail = (over: Partial<QuoteDetail> = {}): QuoteDetail =>
+  detail({
+    version: 4,
+    status: "lost",
+    days_left: null,
+    status_since: "2026-12-27",
+    closing: { outcome: "lost", on: "2026-12-27", reason: "other", note: "Yatırım ertelendi.", by: "Ayşe Yılmaz" },
+    actions: { send: false, revise: false, outcomes: [] },
+    ...over,
+  });
+
+export const closedRow = (over: Partial<ClosedRow> = {}): ClosedRow => ({
+  id: quoteId,
+  number: "TKF-2026-009",
+  rev: 0,
+  title: "Raf Sistemi Kurulumu",
+  customer: "Vega Lojistik",
+  amount_kurus: 170_000_000,
+  outcome: "won",
+  closed_on: "2026-12-22",
+  ...over,
+});
+
+export const closedList = (over: Partial<ClosedList> = {}): ClosedList => ({
+  user: { name: "Ayşe Yılmaz", role: "owner" },
+  organization: { name: "Acme Ltd" },
+  own_only: false,
+  quarter: "2026-Q4",
+  quarters: ["2026-Q4", "2026-Q3", "2026-Q2"],
+  won: { total_kurus: 170_000_000, count: 6 },
+  lost: { total_kurus: 80_000_000, count: 2 },
+  abandoned: { total_kurus: 15_000_000, count: 1 },
+  win_rate: { by_count: 75, by_amount: 68 },
+  quotes: [
+    closedRow(),
+    closedRow({ id: "q8", number: "TKF-2026-008", rev: 2, title: "Kazan Dairesi", customer: "Atlas Tekstil", amount_kurus: 80_000_000, outcome: "lost", closed_on: "2026-12-18" }),
+    closedRow({ id: "q5", number: "TKF-2026-005", rev: 1, title: "Rıhtım Aydınlatması", customer: "Liman İşletmesi", amount_kurus: 15_000_000, outcome: "abandoned", closed_on: "2026-11-26" }),
+  ],
+  ...over,
+});
+
+export const emptyClosedList = (over: Partial<ClosedList> = {}): ClosedList =>
+  closedList({ won: empty, lost: empty, abandoned: empty, win_rate: null, quotes: [], ...over });

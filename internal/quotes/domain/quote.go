@@ -5,15 +5,6 @@ import (
 	"time"
 )
 
-// QuoteStatus is the state of a quote.
-type QuoteStatus string
-
-// StatusDraft is the state a quote opens in. The quote life cycle adds the others.
-const StatusDraft QuoteStatus = "draft"
-
-// OpenStatuses are the states of a quote that is not concluded: they make up the open pipeline.
-var OpenStatuses = []QuoteStatus{StatusDraft}
-
 // DefaultValidDays is how far ahead the form offers the last valid day.
 const DefaultValidDays = 30
 
@@ -79,6 +70,12 @@ func LastValidUntil(today time.Time) time.Time {
 		d = d.AddDate(0, 0, -d.Day())
 	}
 	return d
+}
+
+// DayEndsIn is how long the calendar day of an instant in loc still lasts.
+func DayEndsIn(t time.Time, loc *time.Location) time.Duration {
+	y, m, d := t.In(loc).Date()
+	return time.Date(y, m, d+1, 0, 0, 0, 0, loc).Sub(t)
 }
 
 // DaysBetween counts whole days from a to b, both from DayOf or a parsed date.

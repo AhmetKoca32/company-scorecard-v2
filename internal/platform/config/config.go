@@ -16,8 +16,11 @@ type Config struct {
 	Addr string
 	// DatabaseURL is the PostgreSQL connection string.
 	DatabaseURL string
-	// QuoteWriteRatePerMinute is the per-user allowance on each endpoint that adds a customer or a quote.
+	// QuoteWriteRatePerMinute is the per-user allowance on each endpoint that adds a customer or a quote,
+	// and on the changes of quotes together.
 	QuoteWriteRatePerMinute int
+	// QuoteDetailRatePerMinute is the per-user allowance on reading one quote by its id.
+	QuoteDetailRatePerMinute int
 }
 
 // ErrMissing is returned when a required variable is unset.
@@ -25,7 +28,7 @@ var ErrMissing = errors.New("config: required variable missing")
 
 // Load builds a Config from a lookup function (os.LookupEnv in production).
 func Load(lookup func(string) (string, bool)) (Config, error) {
-	cfg := Config{Addr: ":8080", QuoteWriteRatePerMinute: 30}
+	cfg := Config{Addr: ":8080", QuoteWriteRatePerMinute: 30, QuoteDetailRatePerMinute: 60}
 	if v, ok := lookup("API_PORT"); ok && v != "" {
 		port, err := strconv.Atoi(v)
 		if err != nil || port < 1 || port > 65535 {
@@ -33,12 +36,18 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		}
 		cfg.Addr = ":" + strconv.Itoa(port) // not v: "+80" and "08080" parse, but are no address
 	}
-	if v, ok := lookup("QUOTE_WRITE_RATE_PER_MINUTE"); ok && v != "" {
+	for name, dst := range map[string]*int{
+		"QUOTE_WRITE_RATE_PER_MINUTE": &cfg.QuoteWriteRatePerMinute, "QUOTE_DETAIL_RATE_PER_MINUTE": &cfg.QuoteDetailRatePerMinute,
+	} {
+		v, ok := lookup(name)
+		if !ok || v == "" {
+			continue
+		}
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 1<<30 {
-			return Config{}, fmt.Errorf("config: QUOTE_WRITE_RATE_PER_MINUTE %q is not a valid value", v)
+			return Config{}, fmt.Errorf("config: %s %q is not a valid value", name, v)
 		}
-		cfg.QuoteWriteRatePerMinute = n
+		*dst = n
 	}
 	url, ok := lookup("DATABASE_URL")
 	if !ok || url == "" {

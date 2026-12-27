@@ -19,12 +19,21 @@ type actors struct {
 	err error
 }
 
+func (f *actors) Names(_ context.Context, _ app.Actor, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, id := range ids {
+		out[id] = "Ad " + id
+	}
+	return out, f.err
+}
+
 func (f *actors) Profile(context.Context, app.Actor) (app.Profile, error) { return f.p, f.err }
 
 // store is an in-memory Store for one organization.
 type store struct {
 	customers []app.NewCustomer
 	quotes    []app.NewQuote
+	changes   []app.NewChange
 	calls     int
 	err       error
 	// race runs once inside the next write, as a concurrent request would.
@@ -109,6 +118,103 @@ func (s *store) quote(i int) app.Quote {
 		Status: domain.StatusDraft, ResponsibleID: q.Actor.UserID, ValidUntil: until, CreatedAt: q.At}
 }
 
+// present is quote i after its changes.
+func (s *store) present(i int) app.Quote {
+	q := s.quote(i)
+	for _, c := range s.changes {
+		if c.QuoteID != q.ID {
+			continue
+		}
+		q.Status, q.Version, q.Rev = c.To, c.Version, c.Rev
+		if c.Operation == domain.OpRevise {
+			q.Amount = c.Revision.Amount
+			q.ValidUntil, _ = time.Parse(domain.DateLayout, c.Revision.ValidUntil)
+		}
+	}
+	return q
+}
+
+func (s *store) Quote(_ context.Context, _, responsible, id string) (app.Quote, error) {
+	s.calls++
+	s.asked = responsible
+	for i, x := range s.quotes {
+		if x.ID == id && (responsible == "" || x.Actor.UserID == responsible) {
+			return s.present(i), s.err
+		}
+	}
+	return app.Quote{}, app.ErrNoRow
+}
+
+func (s *store) History(_ context.Context, _ string, q app.Quote) (app.History, error) {
+	var h app.History
+	for i, x := range s.quotes {
+		if x.ID == q.ID {
+			first := s.quote(i)
+			h.Revisions = append(h.Revisions, app.Revision{Amount: first.Amount, ValidUntil: first.ValidUntil, AuthorID: x.Actor.UserID, CreatedAt: x.At})
+		}
+	}
+	for _, c := range s.changes {
+		if c.QuoteID != q.ID {
+			continue
+		}
+		h.Changes = append(h.Changes, c.Change)
+		if c.Operation == domain.OpRevise {
+			until, _ := time.Parse(domain.DateLayout, c.Revision.ValidUntil)
+			h.Revisions = append(h.Revisions, app.Revision{Rev: c.Rev, Amount: c.Revision.Amount, ValidUntil: until, Note: c.Revision.Note, AuthorID: c.ActorID, CreatedAt: c.At})
+		}
+	}
+	return h, s.err
+}
+
+func (s *store) ChangeQuote(_ context.Context, c app.NewChange) error {
+	s.calls++
+	s.raced()
+	if s.err != nil {
+		return s.err
+	}
+	for i, x := range s.quotes {
+		if x.ID == c.QuoteID && s.present(i).Version != c.Version-1 {
+			return app.ErrTaken
+		}
+	}
+	s.changes = append(s.changes, c)
+	return nil
+}
+
+func (s *store) ChangeByRequest(_ context.Context, a app.Actor, id, key string) (app.Change, app.RevisionFields, error) {
+	s.calls++
+	for _, c := range s.changes {
+		if c.QuoteID == id && c.RequestKey == key && c.Actor == a {
+			return c.Change, c.Revision, nil
+		}
+	}
+	return app.Change{}, app.RevisionFields{}, app.ErrNoRow
+}
+
+func (s *store) ClosedQuotes(_ context.Context, _, responsible string, from, to time.Time) ([]app.ClosedQuote, error) {
+	s.calls++
+	s.asked = responsible
+	var out []app.ClosedQuote
+	for i := len(s.quotes) - 1; i >= 0; i-- {
+		q := s.present(i)
+		for _, c := range s.changes {
+			if c.QuoteID == q.ID && c.To.Concluded() && !c.At.Before(from) && c.At.Before(to) && (responsible == "" || q.ResponsibleID == responsible) {
+				out = append(out, app.ClosedQuote{Quote: q, ClosedAt: c.At})
+			}
+		}
+	}
+	return out, s.err
+}
+
+func (s *store) FirstClosed(_ context.Context, _, responsible string) (time.Time, error) {
+	for _, c := range s.changes {
+		if c.To.Concluded() && (responsible == "" || c.Actor.UserID == responsible) {
+			return c.At, s.err
+		}
+	}
+	return time.Time{}, app.ErrNoRow
+}
+
 func (s *store) QuoteByRequest(_ context.Context, a app.Actor, key string) (app.Quote, error) {
 	s.calls++
 	for i, x := range s.quotes {
@@ -124,8 +230,8 @@ func (s *store) OpenQuotes(_ context.Context, _, responsible string) ([]app.Quot
 	s.asked = responsible
 	var out []app.Quote
 	for i := len(s.quotes) - 1; i >= 0; i-- {
-		if responsible == "" || s.quotes[i].Actor.UserID == responsible {
-			out = append(out, s.quote(i))
+		if q := s.present(i); !q.Status.Concluded() && (responsible == "" || q.ResponsibleID == responsible) {
+			out = append(out, q)
 		}
 	}
 	return out, s.err
@@ -139,7 +245,12 @@ type titleKeys struct{}
 
 func (titleKeys) Key(t string) []byte { return []byte(strings.ToLower(t)) }
 
-type attempts struct{ ids []string }
+type attempts struct{ ids, quotes []string }
+
+func (f *attempts) UnknownQuote(_ context.Context, a app.Actor, id string) error {
+	f.quotes = append(f.quotes, a.UserID+" "+id)
+	return nil
+}
 
 func (f *attempts) UnknownCustomer(_ context.Context, a app.Actor, id string) error {
 	f.ids = append(f.ids, a.UserID+" "+id)

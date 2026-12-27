@@ -29,7 +29,7 @@ func GroupOf(daysLeft int) ExpiryGroup {
 	return Group15AndMore
 }
 
-// Quote is an open quote with its revision in force, as a list row holds it.
+// Quote is a quote with its revision in force, as a list row holds it.
 type Quote struct {
 	ID, Title     string
 	Year, Seq     int
@@ -38,6 +38,7 @@ type Quote struct {
 	CustomerTitle string
 	Amount        Money
 	Status        QuoteStatus
+	Version       int // how many changes it has been through
 	ResponsibleID string
 	ValidUntil    time.Time
 	CreatedAt     time.Time
