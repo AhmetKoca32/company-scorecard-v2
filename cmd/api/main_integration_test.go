@@ -141,6 +141,19 @@ func TestIntegrationAPIProcess(t *testing.T) {
 		t.Errorf("open quotes on the scorecard = %v, %v", heroes, err)
 	}
 
+	// the life cycle runs through the same wiring: names from identity, one change, then the detail
+	path := base + "/api/v1/quotes/" + quote["id"].(string)
+	code, detail, err := request(ctx, http.MethodGet, path, token, "")
+	if err != nil || code != http.StatusOK || detail["responsible"] != "Ayşe Yılmaz" || detail["status"] != "draft" {
+		t.Fatalf("detail: %d %v, %v", code, detail, err)
+	}
+	if code, body, err := request(ctx, http.MethodPost, path+"/send", token, `{"version":0}`); err != nil || code != http.StatusOK {
+		t.Fatalf("send: %d %v, %v", code, body, err)
+	}
+	if _, detail, err = request(ctx, http.MethodGet, path, token, ""); err != nil || detail["status"] != "sent" {
+		t.Errorf("detail after the send: %v, %v", detail, err)
+	}
+
 	// Ready means run has its signal handler in place, so the signal reaches it and not the test binary.
 	if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)

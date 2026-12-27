@@ -20,6 +20,19 @@ func (f *headers) Header(_ context.Context, v identity.SessionView) (identity.He
 	return f.h, f.err
 }
 
+func (f *headers) Names(_ context.Context, v identity.SessionView, ids []string) (map[string]string, error) {
+	f.seen = v
+	return map[string]string{ids[0]: f.h.UserName}, f.err
+}
+
+func TestActorsReadNamesOfTheirOrganization(t *testing.T) {
+	f := &headers{h: identity.HeaderView{UserName: "Ayşe"}}
+	got, err := NewActors(f).Names(t.Context(), app.Actor{UserID: "u1", OrganizationID: "o1"}, []string{"u2"})
+	if err != nil || got["u2"] != "Ayşe" || f.seen.UserID != "u1" || f.seen.OrganizationID != "o1" {
+		t.Fatalf("%v, %v, asked for %+v", got, err, f.seen)
+	}
+}
+
 func TestActorsReadTheIdentityRecord(t *testing.T) {
 	f := &headers{h: identity.HeaderView{UserName: "Ayşe", Role: "sales", OrganizationName: "Acme", TimeZone: "UTC"}}
 	a := app.Actor{UserID: "u1", OrganizationID: "o1"}

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { common } from "../shell/labels";
 import { SupportCode } from "../shell/Shell";
 import { texts } from "./labels";
@@ -15,12 +15,14 @@ interface Props {
   inputMode?: "numeric";
   min?: string;
   max?: string;
+  /** Çok satırlı metin alanı. */
+  multiline?: boolean;
   /** Verilirse giriş yerine seçim kutusu çizilir. */
   options?: ReactNode;
 }
 
 /** Etiketli form alanı: ipucu ve uyarı alanla ilişkilidir (aria-describedby). */
-export default function Field({ id, label, value, onChange, error, hint, optional, options, type = "text", inputMode, min, max }: Props) {
+export default function Field({ id, label, value, onChange, error, hint, optional, options, multiline, type = "text", inputMode, min, max }: Props) {
   const note = error ?? hint;
   const shared = {
     id,
@@ -38,6 +40,8 @@ export default function Field({ id, label, value, onChange, error, hint, optiona
         <select {...shared} onChange={(e) => onChange(e.target.value)}>
           {options}
         </select>
+      ) : multiline ? (
+        <textarea {...shared} rows={3} onChange={(e) => onChange(e.target.value)} />
       ) : (
         <input {...shared} type={type} inputMode={inputMode} min={min} max={max} autoComplete="off" onChange={(e) => onChange(e.target.value)} />
       )}
@@ -60,6 +64,17 @@ export function Failed({ title, requestId }: { title: string; requestId: string 
         <SupportCode requestId={requestId} />
       </p>
     </div>
+  );
+}
+
+/** Formun ya da adımın başlığı: açılınca odak buraya gelir, ekran okuyucu yeni içeriği söyler. */
+export function StepTitle({ children }: { children: ReactNode }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus(), []);
+  return (
+    <h2 className="q-heading" ref={title} tabIndex={-1}>
+      {children}
+    </h2>
   );
 }
 

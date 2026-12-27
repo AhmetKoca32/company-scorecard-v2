@@ -314,3 +314,30 @@ func TestIntegrationHeaderFactsAreTenantBound(t *testing.T) {
 		}
 	}
 }
+
+// AC-16 of spec 0007: names are read inside one organization. The condition in the query and row-level
+// security each hold alone; a disabled user keeps the name.
+func TestIntegrationNamesStayInTheOrganization(t *testing.T) {
+	e := setup(t)
+	ctx := t.Context()
+	a, b := e.org(t), e.org(t)
+	ids := map[string]string{}
+	for email, org := range map[string]string{"ali@example.com": a, "eski@example.com": a, "yabanci@example.com": b} {
+		ids[email] = e.user(t, org, email, "$argon2id$x", domain.RoleOwner).ID
+	}
+	if _, err := e.pool.Exec(ctx, `update users set disabled_at = now() where id = $1`, ids["eski@example.com"]); err != nil {
+		t.Fatal(err)
+	}
+	all := []string{ids["ali@example.com"], ids["eski@example.com"], ids["yabanci@example.com"], "0190a0b0-0000-7000-8000-0000000000ff"}
+	for org, want := range map[string][]string{a: {"ali@example.com", "eski@example.com"}, b: {"yabanci@example.com"}} {
+		got, err := e.st.NamesByID(ctx, org, all)
+		if err != nil || len(got) != len(want) {
+			t.Fatalf("%v, %v", got, err)
+		}
+		for _, email := range want {
+			if got[ids[email]] == "" {
+				t.Errorf("%s has no name in %v", email, got)
+			}
+		}
+	}
+}

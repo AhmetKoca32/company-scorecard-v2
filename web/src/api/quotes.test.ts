@@ -1,5 +1,5 @@
 import { setSession } from "../auth/session";
-import { loadCustomers, loadQuotes, saveCustomer, saveQuote } from "./quotes";
+import { dayPassed, loadCustomers, loadQuotes, saveCustomer, saveQuote } from "./quotes";
 import { quoteList } from "../quotes/fixtures";
 
 const answer = (status: number, body: unknown) =>
@@ -14,6 +14,20 @@ afterEach(() => {
   setSession(null);
 });
 
+describe("kurumun günü", () => {
+  afterEach(() => vi.useRealTimers());
+  it.each([
+    ["aynı an", 0, false],
+    ["bitişten hemen önce", 35_999_999, false],
+    ["bitiş anı", 36_000_000, true],
+    ["ertesi gün", 90_000_000, true],
+    ["saat geri alınmış", -1, true],
+  ])("%s", (_, gone, passed) => {
+    vi.useFakeTimers({ now: 1_800_000_000_000 });
+    expect(dayPassed(Date.now() - gone, quoteList())).toBe(passed);
+  });
+});
+
 describe("teklif istekleri", () => {
   it("listeyi verir", async () => {
     answer(200, quoteList());
@@ -26,6 +40,8 @@ describe("teklif istekleri", () => {
     ["satır bozuk", { quotes: [{ id: "q" }] }],
     ["satırlar yok", { quotes: null }],
     ["tarih yok", { today: "" }],
+    ["günün bitişi yok", { day_ends_in_seconds: undefined }],
+    ["sonuçlanan bilgisi yok", { has_closed: undefined }],
   ])("%s: hata sayılır, boş liste gibi görünmez", async (_, over) => {
     answer(200, { ...quoteList(), ...over });
     expect(await loadQuotes()).toEqual(error);
@@ -33,8 +49,14 @@ describe("teklif istekleri", () => {
 
   it("bilinmeyen durumdaki teklif hatadır", async () => {
     const list = quoteList();
-    answer(200, { ...list, quotes: [{ ...list.quotes[0], status: "sent" }] });
-    expect(await loadQuotes()).toEqual(error);
+    for (const status of ["archived", "won", ""]) {
+      answer(200, { ...list, quotes: [{ ...list.quotes[0], status }] });
+      expect(await loadQuotes()).toEqual(error);
+    }
+    for (const status of ["draft", "sent", "revising"]) {
+      answer(200, { ...list, quotes: [{ ...list.quotes[0], status }] });
+      expect(await loadQuotes()).toMatchObject({ kind: "ok" });
+    }
   });
 
   it("403 hatadır", async () => {

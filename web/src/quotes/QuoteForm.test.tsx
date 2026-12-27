@@ -283,6 +283,44 @@ describe("yeni teklif formu", () => {
   });
 });
 
+describe("gece açık kalan sekme", () => {
+  const tomorrow = quoteList({ today: "2026-12-28", default_valid_until: "2027-01-27", last_valid_until: "2028-12-28" });
+
+  /** Listeyi bugün yükler, gone kadar sonra formu açar; ikinci liste yarınındır. */
+  async function openAfter(gone: number) {
+    const lists = [quoteList(), tomorrow];
+    let listReads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => (url.endsWith("/quotes") ? reply(200, lists[Math.min(listReads++, 1)])() : reply(200, { customers: [vega] })())),
+    );
+    render(<QuotesPage onSignOut={vi.fn()} onExpired={vi.fn()} />);
+    const opener = await screen.findByRole("button", { name: "+ Yeni Teklif" });
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + gone);
+    await userEvent.setup().click(opener);
+    await screen.findByRole("option", { name: "Vega Lojistik" });
+    clock.mockRestore();
+    return () => listReads;
+  }
+
+  it.each([
+    ["gün bitmişse", 36_000_000],
+    ["saat geri alınmışsa", -3_600_000],
+  ])("%s form yeni günün tarihleriyle açılır", async (_, gone) => {
+    const reads = await openAfter(gone);
+    expect(validUntil()).toHaveValue("2027-01-27");
+    expect(validUntil()).toHaveAttribute("min", "2026-12-28");
+    expect(reads()).toBe(2);
+  });
+
+  it("gün bitmemişse liste yeniden istenmez", async () => {
+    const reads = await openAfter(30_000_000);
+    expect(validUntil()).toHaveValue("2027-01-26");
+    expect(reads()).toBe(1);
+  });
+});
+
 describe("formda müşteri listesi", () => {
   it("yüklenirken söyler ve duyurur", async () => {
     await openForm({ customers: never });

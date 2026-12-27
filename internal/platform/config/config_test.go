@@ -59,6 +59,20 @@ func TestLoadQuoteWriteRate(t *testing.T) {
 	}
 }
 
+func TestLoadQuoteDetailRate(t *testing.T) {
+	for v, want := range map[string]int{"": 60, "5": 5} {
+		cfg, err := Load(lookupOf(map[string]string{"DATABASE_URL": "x", "QUOTE_DETAIL_RATE_PER_MINUTE": v}))
+		if err != nil || cfg.QuoteDetailRatePerMinute != want || cfg.QuoteWriteRatePerMinute != 30 {
+			t.Errorf("%q: %+v, %v", v, cfg, err)
+		}
+	}
+	for _, v := range []string{"0", "-1", "x"} {
+		if _, err := Load(lookupOf(map[string]string{"DATABASE_URL": "x", "QUOTE_DETAIL_RATE_PER_MINUTE": v})); err == nil {
+			t.Errorf("%q must be refused", v)
+		}
+	}
+}
+
 const goodKey = "0123456789abcdef0123456789abcdef"
 
 func TestLoadAuthDefaults(t *testing.T) {

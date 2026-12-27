@@ -17,7 +17,7 @@ OpenTelemetry + Grafana · k6 · Docker Compose (yerel ve test altyapısı).
 | Module | Single responsibility | Owns |
 |---|---|---|
 | `identity` | Kurum, kullanıcı, rol, oturum, tenant çözümleme | Organization, User, oturum/token |
-| `quotes` | Müşteri kartı, teklif yaşam döngüsü, revizyon zinciri, kazanma (bugün: müşteri ekleme, teklif açma, açık teklif listesi ve toplamı) | Customer, Quote, QuoteRevision, teklif sayacı |
+| `quotes` | Müşteri kartı, teklif yaşam döngüsü, revizyon zinciri, kazanma (bugün: müşteri ekleme, teklif açma, açık teklif listesi ve toplamı, ayrıntı, revizyon, sonuçlandırma, sonuçlanan teklifler ve kazanma oranı) | Customer, Quote, QuoteRevision, teklif değişiklik kaydı (`quote_changes`), teklif sayacı |
 | `jobs` | İş, gelir planı satırları, tahsilat | Job, RevenueLine |
 | `expenses` | Gider ve tekrar kuralı | Expense |
 | `targets` | Hedef ve değişiklik tarihçesi | Target |
@@ -44,6 +44,9 @@ Dizin düzeni: `cmd/api/` · `internal/<modül>/{domain,app,infra,http}/` · `we
 - **Yazan komut ile olay kaydı aynı işlemdedir:** iş olayı (ör. `quote_opened`) `eventlog.AppendTx` ile komutun işleminde yazılır; olay yazılamazsa kayıt da
   olmaz. Reddedilen denemelerin olayı ayrı yazılır (`eventlog.Append`).
 - Karnenin rakamı rolden bağımsız kurum toplamıdır (`quotes/app.Service.OpenTotal`); kullanıcının rolüne göre süzülen liste karneye bağlanmaz.
+- Teklifi değiştiren her işlem, kullanıcının gördüğü `version` ile gelir ve tek işlemde `quotes`'u, varsa yeni sürümü, `quote_changes` satırını ve olayı yazar;
+  sürüm eskiyse hiçbiri yazılmaz ([ADR 0008](decisions/0008-quote-change-record.md)).
+- `quotes`, kişi adlarını kendi `Actors` portuyla `identity/app`'ten okur; `users` tablosuna bakmaz.
 - Kiracı tabloları arasındaki yabancı anahtarlar birleşiktir ve yazan istekler tekrar anahtarı taşır ([ADR 0006](decisions/0006-quote-number-and-retry-key.md)).
 - `web/`: ekran adresteki `#` değerinden seçilir (`web/src/shell/route.ts`), yönlendirme kütüphanesi yoktur; menü ve üst bant `web/src/shell/Shell.tsx`'tedir. Rol yalnız
   menüyü belirler, yetki sunucudadır. "Bugün", kalan gün, toplam ve gruplar sunucuda hesaplanır; web yalnız yazar.

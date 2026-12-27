@@ -82,6 +82,7 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 - `toFixed` ile para yuvarlama: `(1.855).toFixed(2)` "1.85" verir — tutar yalnız `web/src/money.ts`'te, tam sayıyla yazılır — 0005
 - `TKF-…` metniyle sıralama 1000'i 999'un altına koyar, UUID v7 aynı milisaniyede rastgeledir — sıra `created_at, year, seq` — 0005
 - Gerçek rakam boş "—"den geniştir: dört sayılı satır 3+1 bölünebilir — en uzun tutarla ("₺1.250,00M") tarayıcıda ölçülür, jsdom düzeni göstermez — 0005
+- `check` kısıtı NULL'a varırsa satırı kabul eder (`char_length(note) between 1 and 500`, `note` NULL iken geçer) — zorunlu alanda `is not null` açıkça yazılır, reddi test veritabanında denenir — 0007
 
 ## Enforced by tooling
 `gofmt`, `go vet`, `golangci-lint`, `go build`, `govulncheck` (Go); `tsc --noEmit` (strict), ESLint, `npm audit` (web);

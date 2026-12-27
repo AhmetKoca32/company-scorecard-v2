@@ -155,6 +155,30 @@ func (p *Postgres) HeaderFacts(ctx context.Context, orgID, userID string) (app.H
 	return h, nil
 }
 
+// NamesByID reads names inside the organization's tenant; like ProfileByID it names the organization too.
+func (p *Postgres) NamesByID(ctx context.Context, orgID string, ids []string) (map[string]string, error) {
+	out := make(map[string]string, len(ids))
+	err := tenant.WithTx(ctx, p.pool, orgID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select id::text, name from users where organization_id = $1 and id = any($2::uuid[])`, orgID, ids)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, name string
+			if err := rows.Scan(&id, &name); err != nil {
+				return err
+			}
+			out[id] = name
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("users: names: %w", err)
+	}
+	return out, nil
+}
+
 // Disable marks an account disabled and revokes its sessions in the same transaction, so an open
 // access token stops working at once instead of at its expiry (review L-1).
 func (p *Postgres) Disable(ctx context.Context, email string) error {

@@ -2,8 +2,10 @@ package qhttp
 
 import (
 	"encoding/json"
+	"math"
 	"mime"
 	"net/http"
+	"time"
 
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/problem"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/quotes/app"
@@ -102,7 +104,8 @@ type groupJSON struct {
 	Count      int    `json:"count"`
 }
 
-type listJSON struct {
+// viewerJSON is what the shell of a screen shows of the signed-in user.
+type viewerJSON struct {
 	User struct {
 		Name string `json:"name"`
 		Role string `json:"role"`
@@ -110,29 +113,50 @@ type listJSON struct {
 	Organization struct {
 		Name string `json:"name"`
 	} `json:"organization"`
-	OwnOnly           bool        `json:"own_only"`
-	MayOpen           bool        `json:"may_open"`
-	Today             string      `json:"today"`
-	DefaultValidUntil string      `json:"default_valid_until"`
-	LastValidUntil    string      `json:"last_valid_until"`
-	TotalKurus        int64       `json:"total_kurus"`
-	Count             int         `json:"count"`
-	Expiry            []groupJSON `json:"expiry"`
-	Quotes            []quoteJSON `json:"quotes"`
+}
+
+func viewerOf(p app.Profile) viewerJSON {
+	var out viewerJSON
+	out.User.Name, out.User.Role, out.Organization.Name = p.UserName, string(p.Role), p.OrganizationName
+	return out
+}
+
+// datesJSON are the days a form works with, and how long today still lasts on the organization's clock.
+type datesJSON struct {
+	Today             string `json:"today"`
+	DefaultValidUntil string `json:"default_valid_until"`
+	LastValidUntil    string `json:"last_valid_until"`
+	DayEndsInSeconds  int    `json:"day_ends_in_seconds"`
+}
+
+func datesOf(d app.Dates) datesJSON {
+	return datesJSON{day(d.Today), day(d.DefaultValidUntil), day(d.LastValidUntil), int(math.Ceil(d.DayEndsIn.Seconds()))}
+}
+
+func day(t time.Time) string { return t.Format(dateLayout) }
+
+type listJSON struct {
+	viewerJSON
+	datesJSON
+	OwnOnly    bool        `json:"own_only"`
+	MayOpen    bool        `json:"may_open"`
+	HasClosed  bool        `json:"has_closed"`
+	TotalKurus int64       `json:"total_kurus"`
+	Count      int         `json:"count"`
+	Expiry     []groupJSON `json:"expiry"`
+	Quotes     []quoteJSON `json:"quotes"`
 }
 
 func listOf(l app.List) listJSON {
-	out := listJSON{OwnOnly: l.OwnOnly, MayOpen: l.MayOpen,
-		Today: l.Today.Format(dateLayout), DefaultValidUntil: l.DefaultValidUntil.Format(dateLayout), LastValidUntil: l.LastValidUntil.Format(dateLayout),
+	out := listJSON{viewerJSON: viewerOf(l.Profile), datesJSON: datesOf(l.Dates), OwnOnly: l.OwnOnly, MayOpen: l.MayOpen, HasClosed: l.HasClosed,
 		TotalKurus: int64(l.Summary.Total), Count: l.Summary.Count,
 		Expiry: make([]groupJSON, len(l.Summary.Groups)), Quotes: make([]quoteJSON, len(l.Rows))}
-	out.User.Name, out.User.Role, out.Organization.Name = l.Profile.UserName, string(l.Profile.Role), l.Profile.OrganizationName
 	for i, g := range l.Summary.Groups {
 		out.Expiry[i] = groupJSON{string(g.Group), int64(g.Total), g.Count}
 	}
 	for i, r := range l.Rows {
 		out.Quotes[i] = quoteJSON{quoteRefJSON{r.ID, r.Number()}, r.Rev, r.Title, r.CustomerTitle, int64(r.Amount), string(r.Status),
-			r.ValidUntil.Format(dateLayout), r.DaysLeft, r.AgeDays}
+			day(r.ValidUntil), r.DaysLeft, r.AgeDays}
 	}
 	return out
 }

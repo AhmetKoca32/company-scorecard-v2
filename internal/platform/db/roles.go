@@ -28,7 +28,7 @@ type roleFacts struct {
 // guardedTables are the tenant tables added after users and organizations: for each, row-level security
 // is on, a policy exists and the role is not (a member of) its owner. A migration that adds a tenant
 // table adds it here.
-var guardedTables = []string{"customers", "quotes", "quote_revisions", "quote_counters"}
+var guardedTables = []string{"customers", "quotes", "quote_revisions", "quote_counters", "quote_changes"}
 
 // unguardedSQL names the first table of $1 that would not bind the connected role.
 const unguardedSQL = `

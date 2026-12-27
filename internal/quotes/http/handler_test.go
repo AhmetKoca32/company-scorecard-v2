@@ -28,6 +28,12 @@ type stub struct {
 	quote    app.OpenQuoteInput
 	customer app.AddCustomerInput
 	list     app.List
+	change   app.ChangeInput
+	revision app.RevisionFields
+	closing  app.CloseFields
+	quarter  string
+	result   app.ChangeResult
+	closed   app.ClosedList
 }
 
 func (s *stub) Customers(context.Context, app.Actor) ([]app.Customer, error) {
@@ -83,7 +89,8 @@ func actorOf(ctx context.Context) (app.Actor, bool) {
 func handler(t *testing.T, s *stub, logs *bytes.Buffer) http.Handler {
 	t.Helper()
 	h, err := New(Options{Service: s, Auth: asUser, Actor: actorOf, Writes: ratelimit.New(clock.NewFake(today), 30, time.Minute, 100),
-		Log: slog.New(slog.NewTextHandler(logs, nil))})
+		Details: ratelimit.New(clock.NewFake(today), 60, time.Minute, 100),
+		Log:     slog.New(slog.NewTextHandler(logs, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +114,9 @@ const goodQuote = `{"customer_id":"c1","title":"Depo","amount_kurus":39500000,"v
 var endpoints = [][3]string{
 	{http.MethodGet, "/api/v1/customers", ""}, {http.MethodPost, "/api/v1/customers", `{"title":"Aras"}`},
 	{http.MethodGet, "/api/v1/quotes", ""}, {http.MethodPost, "/api/v1/quotes", goodQuote},
+	{http.MethodGet, "/api/v1/quotes/closed", ""}, {http.MethodGet, "/api/v1/quotes/q1", ""},
+	{http.MethodPost, "/api/v1/quotes/q1/send", `{"version":0}`}, {http.MethodPost, "/api/v1/quotes/q1/revisions", goodRevision},
+	{http.MethodPost, "/api/v1/quotes/q1/close", `{"version":0,"outcome":"won"}`},
 }
 
 func TestQuoteFieldErrors(t *testing.T) {
@@ -180,6 +190,7 @@ func TestEmptyListsAreNotNull(t *testing.T) {
 func TestErrorsOnTheWire(t *testing.T) {
 	for err, want := range map[error]int{
 		app.ErrForbidden: 403, app.ErrActorUnknown: 401, app.ErrBadRequestKey: 400, app.ErrCustomerNotFound: 404,
+		app.ErrQuoteNotFound: 404, app.ErrQuoteChanged: 409, app.ErrInvalidTransition: 409, app.ErrBadQuarter: 400,
 		errors.New("dial tcp 10.0.0.5"): 500,
 	} {
 		var logs bytes.Buffer
@@ -206,10 +217,13 @@ func TestEveryEndpointNeedsASession(t *testing.T) {
 			t.Errorf("%s %s: %d after %d calls", e[0], e[1], rec.Code, s.calls)
 		}
 	}
-	good := Options{Service: s, Auth: asUser, Actor: actorOf, Writes: ratelimit.New(clock.Real{}, 1, time.Minute, 1)}
+	good := Options{Service: s, Auth: asUser, Actor: actorOf, Writes: ratelimit.New(clock.Real{}, 1, time.Minute, 1), Details: ratelimit.New(clock.Real{}, 1, time.Minute, 1)}
+	if _, err := New(good); err != nil {
+		t.Fatal(err)
+	}
 	for name, cut := range map[string]func(*Options){
 		"service": func(o *Options) { o.Service = nil }, "auth": func(o *Options) { o.Auth = nil },
-		"actor": func(o *Options) { o.Actor = nil }, "limiter": func(o *Options) { o.Writes = nil },
+		"actor": func(o *Options) { o.Actor = nil }, "limiter": func(o *Options) { o.Writes = nil }, "detail limiter": func(o *Options) { o.Details = nil },
 	} {
 		o := good
 		cut(&o)
