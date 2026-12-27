@@ -1,0 +1,77 @@
+/* Teklif Hattı ve teklif formu; kabuk shell/shell.css'tedir. Temel kurallar tek sütundur (767 px ve altı). */
+.q-band h1 { font-size: 21px; line-height: 1.3; }
+.q-top { min-height: 46px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+.q-open { border-color: var(--c-card); color: var(--c-text); }
+.sc-button.q-open:focus-visible { outline-color: var(--c-on-dark); }
+.q-summary { margin-top: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 56px; }
+.q-sum { font-size: 38px; line-height: 1.15; font-weight: 700; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+.sc-shell .q-soon { margin-top: 20px; max-width: 38ch; color: var(--c-band-strong); }
+.q-soon b { color: var(--c-chart-near); }
+.q-chart h2 { color: var(--c-band-text); }
+.q-chart ul { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 14px; }
+/* Telefonda ikişer, geniş ekranda dördü yan yana. */
+.q-chart li { flex: 1 1 40%; min-width: 0; display: flex; flex-direction: column; overflow-wrap: normal; }
+.q-chart b { margin-bottom: 4px; font-size: 16px; font-variant-numeric: tabular-nums; }
+/* Boy, en yüksek grubun payıdır (--share). */
+.q-bar { height: calc(var(--share) * 118px); border-radius: 5px 5px 0 0; background: var(--c-mint); }
+.q-bar.q-expired { background: var(--c-chart-late); }
+.q-bar.q-within_7 { background: var(--c-chart-near); }
+.q-group { margin-top: 8px; font-size: 15px; font-weight: 600; }
+.q-chart .sc-sub, .q-small { font-size: 14px; }
+.q-body { margin: -40px 16px 24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.q-saved { background: var(--c-ok-bg); border: 1px solid var(--c-ok-border); color: var(--c-ok-text); font-weight: 600; }
+.q-skeleton { display: grid; gap: 14px; }
+.q-skeleton i { height: 48px; border-radius: 8px; background: var(--c-card-border); }
+
+/* Sığmayan tablo kartın içinde kayar, sayfa kaymaz. */
+.q-table { padding: 4px 10px 8px; overflow-x: auto; }
+.q-table:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; }
+.q-table table { width: 100%; min-width: 760px; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.q-table th { padding: 14px 14px 10px; text-align: left; font-size: 14px; font-weight: 600; color: var(--c-text-muted); white-space: nowrap; }
+.q-table td { padding: 12px 14px; border-top: 1px solid var(--c-card-border); }
+.q-table th:nth-child(1) { width: 30%; }
+.q-table th:nth-child(2) { width: 20%; }
+.q-table :is(th, td):is(:nth-child(3), :last-child) { text-align: right; }
+.q-table td:nth-child(n + 3) { white-space: nowrap; }
+.q-table td:nth-child(3) { font-size: 18px; font-weight: 700; }
+.q-name { font-size: 17px; font-weight: 700; }
+.q-late, .q-near { font-weight: 600; }
+.q-late { color: var(--c-late); }
+.q-near { color: var(--c-near); }
+
+.q-empty { padding: 76px 24px; display: grid; justify-items: center; gap: 8px; text-align: center; }
+.sc-shell .q-empty h2 { margin: 14px 0 0; font-size: 22px; font-weight: 700; color: var(--c-text); }
+.q-empty p { max-width: 40ch; color: var(--c-text-muted); }
+.q-empty rect:nth-child(1) { fill: var(--c-empty-low); }
+.q-empty rect:nth-child(2) { fill: var(--c-empty-mid); }
+.q-empty rect:nth-child(3) { fill: var(--c-empty-high); }
+
+.q-form { max-width: 760px; margin: -40px 16px 24px; padding: 22px 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.q-customer { min-width: 0; margin: 0; padding: 22px; border: 0; border-radius: 9px; background: var(--c-panel); display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+/* float: başlık çerçeveye binmez, kutunun içinde durur. */
+.q-customer legend { float: left; padding: 0; font-size: 18px; font-weight: 700; }
+.q-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.field select { min-height: 46px; width: 100%; padding: 0 13px; border: 1px solid var(--c-field-border); border-radius: 7px; font: inherit; color: var(--c-text); background: var(--c-card); }
+.field select[aria-invalid="true"] { border: 2px solid var(--c-field-border-error); padding: 0 12px; }
+.field select:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; }
+.q-optional { font-size: 15px; color: var(--c-text-muted); }
+.q-hint { font-size: 14px; color: var(--c-text-muted); }
+.q-error { font-size: 15px; font-weight: 600; color: var(--c-late); }
+.q-failed { display: grid; gap: 4px; }
+.q-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.q-end { padding-top: 22px; border-top: 1px solid var(--c-card-border); }
+
+@media (min-width: 768px) {
+  .sc-band.q-band { min-height: 146px; padding-top: 24px; }
+  .q-band > h1 { min-height: 46px; display: flex; align-items: center; }
+  .q-summary { margin-top: 26px; display: flex; flex-wrap: wrap; align-items: flex-start; }
+  .q-total { flex: 1 1 340px; min-width: 0; }
+  .q-sum { font-size: 62px; line-height: 1.08; }
+  .q-chart { flex: 1.1 1 480px; min-width: 0; }
+  .q-chart ul { flex-wrap: nowrap; gap: 18px; }
+  .q-chart li { flex-basis: 0; }
+  .q-chart b { font-size: 18px; }
+  .q-body { margin: -44px 36px 36px; }
+  .q-form { margin: -44px 36px 36px; padding: 30px 32px 32px; }
+  .q-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
