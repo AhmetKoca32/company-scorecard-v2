@@ -27,6 +27,11 @@ type Service interface {
 	AddCustomer(ctx context.Context, a app.Actor, in app.AddCustomerInput) (app.CustomerResult, error)
 	Quotes(ctx context.Context, a app.Actor) (app.List, error)
 	OpenQuote(ctx context.Context, a app.Actor, in app.OpenQuoteInput) (app.QuoteResult, error)
+	QuoteDetail(ctx context.Context, a app.Actor, id string) (app.Detail, error)
+	SendQuote(ctx context.Context, a app.Actor, in app.ChangeInput) (app.ChangeResult, error)
+	ReviseQuote(ctx context.Context, a app.Actor, in app.ChangeInput, f app.RevisionFields) (app.ChangeResult, error)
+	CloseQuote(ctx context.Context, a app.Actor, in app.ChangeInput, f app.CloseFields) (app.ChangeResult, error)
+	ClosedQuotes(ctx context.Context, a app.Actor, quarter string) (app.ClosedList, error)
 }
 
 // Limiter is the per-key request allowance (internal/platform/ratelimit satisfies it).
@@ -42,10 +47,12 @@ type Options struct {
 	Auth func(http.Handler) http.Handler
 	// Actor reads the session Auth put in the context; false when there is none.
 	Actor func(context.Context) (app.Actor, bool)
-	// Writes is each user's allowance on the endpoints that add a record: a quote cannot be deleted, so
-	// a flood of them would spoil the organization's total for good.
+	// Writes is each user's allowance on the endpoints that add a record, and on the changes of quotes
+	// together: a quote cannot be deleted, so a flood of them would spoil the organization's total for good.
 	Writes Limiter
-	Log    *slog.Logger
+	// Details is each user's allowance on reading one quote: every miss writes an event.
+	Details Limiter
+	Log     *slog.Logger
 }
 
 // Handler serves the endpoints.
@@ -54,8 +61,8 @@ type Handler struct{ o Options }
 // New returns a Handler. It refuses missing parts, so an unauthenticated or unlimited route cannot
 // be wired.
 func New(o Options) (*Handler, error) {
-	if o.Service == nil || o.Auth == nil || o.Actor == nil || o.Writes == nil {
-		return nil, errors.New("quotes: http handler needs Service, Auth, Actor and Writes")
+	if o.Service == nil || o.Auth == nil || o.Actor == nil || o.Writes == nil || o.Details == nil {
+		return nil, errors.New("quotes: http handler needs Service, Auth, Actor, Writes and Details")
 	}
 	if o.Log == nil {
 		o.Log = slog.Default()
@@ -66,9 +73,15 @@ func New(o Options) (*Handler, error) {
 // Routes registers the endpoints on mux.
 func (h *Handler) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/customers", h.guard(h.customers))
-	mux.Handle("POST /api/v1/customers", h.guard(h.limited("customers", h.addCustomer)))
+	mux.Handle("POST /api/v1/customers", h.guard(limited(h.o.Writes, "customers", h.addCustomer)))
 	mux.Handle("GET /api/v1/quotes", h.guard(h.quotes))
-	mux.Handle("POST /api/v1/quotes", h.guard(h.limited("quotes", h.openQuote)))
+	mux.Handle("POST /api/v1/quotes", h.guard(limited(h.o.Writes, "quotes", h.openQuote)))
+	mux.Handle("GET /api/v1/quotes/closed", h.guard(h.closedQuotes))
+	mux.Handle("GET /api/v1/quotes/{id}", h.guard(limited(h.o.Details, "detail", h.quoteDetail)))
+	// one allowance for the three
+	mux.Handle("POST /api/v1/quotes/{id}/send", h.guard(limited(h.o.Writes, "changes", h.sendQuote)))
+	mux.Handle("POST /api/v1/quotes/{id}/revisions", h.guard(limited(h.o.Writes, "changes", h.reviseQuote)))
+	mux.Handle("POST /api/v1/quotes/{id}/close", h.guard(limited(h.o.Writes, "changes", h.closeQuote)))
 }
 
 type handlerFunc func(http.ResponseWriter, *http.Request, app.Actor)
@@ -92,9 +105,11 @@ func (h *Handler) guard(next handlerFunc) http.Handler {
 	})
 }
 
-func (h *Handler) limited(what string, next handlerFunc) handlerFunc {
+// limited answers a request past the user's allowance itself: the service, and so the event log, does not
+// see it.
+func limited(l Limiter, what string, next handlerFunc) handlerFunc {
 	return func(w http.ResponseWriter, r *http.Request, a app.Actor) {
-		if ok, wait := h.o.Writes.Allow(what + ":" + a.UserID); !ok {
+		if ok, wait := l.Allow(what + ":" + a.UserID); !ok {
 			problem.Write(w, http.StatusTooManyRequests, "rate-limited", "Too many requests", "", max(int(math.Ceil(wait.Seconds())), 1))
 			return
 		}
@@ -194,7 +209,13 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, a app.Actor, err 
 		unauthorized(w)
 	case errors.Is(err, app.ErrForbidden):
 		problem.Write(w, http.StatusForbidden, "forbidden", "Forbidden", "", 0)
-	case errors.Is(err, app.ErrCustomerNotFound):
+	case errors.Is(err, app.ErrBadQuarter):
+		problem.Write(w, http.StatusBadRequest, "invalid-input", "Invalid request", "quarter must be written as 2026-Q4.", 0)
+	case errors.Is(err, app.ErrQuoteChanged):
+		problem.Write(w, http.StatusConflict, "quote-changed", "Quote changed", "", 0)
+	case errors.Is(err, app.ErrInvalidTransition):
+		problem.Write(w, http.StatusConflict, "transition-not-allowed", "Not allowed in this state", "", 0)
+	case errors.Is(err, app.ErrCustomerNotFound), errors.Is(err, app.ErrQuoteNotFound):
 		problem.Write(w, http.StatusNotFound, "not-found", "Not found", "", 0)
 	default:
 		ctx := r.Context()
