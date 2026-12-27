@@ -8,6 +8,8 @@
 ## 1. Oturum sınırı
 - Her yeni spec yeni oturumda başlar.
 - Hangi akışta olursa olsun plan onayı commit'lenince ajan durur ve hazır mesajı verir. Onayı kimin verdiği (insan ya da `auto`) fark etmez.
+- Sınır, yapımı açan onay içindir ve o onayı kaydeden oturumu bağlar. Hazır mesajdaki komutla açılan oturum durmadan yapıma başlar; yapım ya da
+  düzeltme sırasındaki yeniden onay oturumu bölmez.
 - İnsan o anda açıkça "bu oturumda devam et" derse aynı oturumda sürer.
 - Sohbet geçmişini tümüyle boşaltmak yeni oturum sayılır; özetleyip sürdürmek sayılmaz.
 - Ajan bu iki an dışında yeni oturum önermez. Uzayan yapımda bağlam kayarsa R-09 geçerlidir.
