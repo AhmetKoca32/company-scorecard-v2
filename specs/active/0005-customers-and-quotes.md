@@ -55,35 +55,35 @@ olarak yapılmayanlar: gönderme, revizyon, sonuçlandırma, kazanma oranı, gir
 - Split: proposed müşteri kartı / teklif açma; kept as one — Ahmet KOCA, 2026-12-27, müşteri kartı tek başına kullanıcıya değer vermez.
 
 ## Acceptance criteria
-- [ ] AC-1 — Sahip ve satış, yalnız unvanla ya da bütün alanlarla müşteri ekler; eklenen müşteri formda seçili gelir ve şirketin müşterileri arasında görünür.
-- [ ] AC-2 — Var olan unvan, harf büyüklüğü (İ/ı dahil) ya da boşluk farkıyla yeniden girilince kayıt oluşmaz, var olan müşteri gösterilir ve seçilebilir; başka bir şirkette aynı unvanın bulunması kaydı engellemez ve belli olmaz.
-- [ ] AC-3 — Sahip ve satış teklif açar; teklif "Taslak", R0, sorumlusu açan kişi olarak oluşur, başarı mesajı kimliğini gösterir ve teklif listenin en üstünde yer alır.
-- [ ] AC-4 — Kimlik şirket ve yıl başına 001'den artar; aynı anda açılan teklifler farklı kimlik alır; 31 Aralık 23:30 UTC'de `Europe/Istanbul` kurumunda açılan teklif yeni yılın 001'idir; 999'dan sonra 1000 gelir.
-- [ ] AC-5 — Eksik ya da sınır dışı giriş (müşteri, başlık, tutar 0 / 1.000.000.000 / kuruşlu, geçmiş ya da iki yıldan uzak tarih, unvan, e-posta, uzunluklar) kaydedilmez; uyarı ilgili alanda görünür, girilenler kalır. Sınır değerleri (1, 999.999.999, bugün, tam iki yıl) kabul edilir.
-- [ ] AC-6 — Liste; başlık, kimlik ve sürüm, müşteri, tutar, durum, geçerlilik ve yaşı yeniden eskiye gösterir; üstteki toplam ve adet listeyle aynıdır.
-- [ ] AC-7 — Son geçerlilik gününden önce "<n> gün kaldı", o gün "Bugün bitiyor", ertesi gün "Süresi doldu" yazar; süresi dolan teklif toplamda kalır.
-- [ ] AC-8 — Sahip ve finans bütün teklifleri, satış yalnız kendi açtıklarını görür; finansta "+ Yeni Teklif" yoktur ve ekleme isteği reddedilir; görüntüleyicide menü yoktur, müşteri ve teklif istekleri veri vermeden reddedilir.
-- [ ] AC-9 — A şirketinin kullanıcısı B'nin müşterilerini, tekliflerini, toplamını ve sayacını göremez, etkileyemez; B'nin müşterisine teklif açma denemesi, var olmayan müşteriyle aynı yanıtı alır ve kayıt oluşturmaz.
-- [ ] AC-10 — Karnedeki "Açık teklif hattı" dört rolde de şirketin bütün açık tekliflerinin toplamını ve adedini gösterir, yeni teklif sonrası karne açılınca günceldir; açık teklif yokken "—" ve "Açık teklif yok" kalır. Diğer üç sayı boş halindedir. Tutar, telefonda 320 px'te de kesilmez ve yazılara binmez (₺1.250,00M dahil).
-- [ ] AC-11 — Kısa tutar kuralı: 750 → "₺750", 395.000 → "₺395K", 999.499 → "₺999K", 999.500 → "₺1,00M", 1.855.000 → "₺1,86M", 1.250.000.000 → "₺1.250,00M"; tam tutar ekran okuyucuya verilir.
-- [ ] AC-12 — Teklif yokken boş durum gösterilir; yüklenirken "Teklifler yükleniyor…", sunucu ya da ağ hatasında ve 10 saniyede yanıt gelmemesinde "Teklifler yüklenemedi", destek kodu ve "Tekrar dene" gösterilir, duyurulur; "Tekrar dene" veriyi yeniden ister.
-- [ ] AC-13 — Kayıt sürerken düğme yeniden gönderilemez; kayıt başarısız olursa hata ve destek kodu gösterilir, girilenler kalır; yanıtı kaybolan kayıt yeniden denenince tek teklif ve tek müşteri oluşur.
-- [ ] AC-14 — Teklif açılışı olay günlüğünde kişi, zaman ve teklif kimliğiyle yer alır; müşteri iletişim bilgisi ve tutar uygulama günlüğüne yazılmaz.
-- [ ] AC-15 — Teklif Hattı ve formdaki tüm öğelere Tab ile erişilir ve etiketlidir; geçersiz kayıtta odak ilk hatalı alana gider; metin kontrastı en az 4.5:1'dir.
-- [ ] AC-16 — "Kalan süreye göre tutar" kullanıcının gördüğü listeyi böler: son gün dün olan teklif "Süresi doldu", bugün ve 7 gün sonra olan "7 gün içinde", 8 ve 14 gün sonra olan "8–14 gün", 15 gün sonra olan "15 gün ve üstü" grubundadır. Grup tutarları ve adetleri üstteki toplama eşittir; boş grup "₺0" ve "0 teklif" gösterir; uyarı cümlesi yalnız "7 gün içinde" doluyken ve onun tutarı ile adediyle görünür; satış yalnız kendi tekliflerinin dağılımını görür.
+- [x] AC-1 — Sahip ve satış, yalnız unvanla ya da bütün alanlarla müşteri ekler; eklenen müşteri formda seçili gelir ve şirketin müşterileri arasında görünür.
+- [x] AC-2 — Var olan unvan, harf büyüklüğü (İ/ı dahil) ya da boşluk farkıyla yeniden girilince kayıt oluşmaz, var olan müşteri gösterilir ve seçilebilir; başka bir şirkette aynı unvanın bulunması kaydı engellemez ve belli olmaz.
+- [x] AC-3 — Sahip ve satış teklif açar; teklif "Taslak", R0, sorumlusu açan kişi olarak oluşur, başarı mesajı kimliğini gösterir ve teklif listenin en üstünde yer alır.
+- [x] AC-4 — Kimlik şirket ve yıl başına 001'den artar; aynı anda açılan teklifler farklı kimlik alır; 31 Aralık 23:30 UTC'de `Europe/Istanbul` kurumunda açılan teklif yeni yılın 001'idir; 999'dan sonra 1000 gelir.
+- [x] AC-5 — Eksik ya da sınır dışı giriş (müşteri, başlık, tutar 0 / 1.000.000.000 / kuruşlu, geçmiş ya da iki yıldan uzak tarih, unvan, e-posta, uzunluklar) kaydedilmez; uyarı ilgili alanda görünür, girilenler kalır. Sınır değerleri (1, 999.999.999, bugün, tam iki yıl) kabul edilir.
+- [x] AC-6 — Liste; başlık, kimlik ve sürüm, müşteri, tutar, durum, geçerlilik ve yaşı yeniden eskiye gösterir; üstteki toplam ve adet listeyle aynıdır.
+- [x] AC-7 — Son geçerlilik gününden önce "<n> gün kaldı", o gün "Bugün bitiyor", ertesi gün "Süresi doldu" yazar; süresi dolan teklif toplamda kalır.
+- [x] AC-8 — Sahip ve finans bütün teklifleri, satış yalnız kendi açtıklarını görür; finansta "+ Yeni Teklif" yoktur ve ekleme isteği reddedilir; görüntüleyicide menü yoktur, müşteri ve teklif istekleri veri vermeden reddedilir.
+- [x] AC-9 — A şirketinin kullanıcısı B'nin müşterilerini, tekliflerini, toplamını ve sayacını göremez, etkileyemez; B'nin müşterisine teklif açma denemesi, var olmayan müşteriyle aynı yanıtı alır ve kayıt oluşturmaz.
+- [x] AC-10 — Karnedeki "Açık teklif hattı" dört rolde de şirketin bütün açık tekliflerinin toplamını ve adedini gösterir, yeni teklif sonrası karne açılınca günceldir; açık teklif yokken "—" ve "Açık teklif yok" kalır. Diğer üç sayı boş halindedir. Tutar, telefonda 320 px'te de kesilmez ve yazılara binmez (₺1.250,00M dahil).
+- [x] AC-11 — Kısa tutar kuralı: 750 → "₺750", 395.000 → "₺395K", 999.499 → "₺999K", 999.500 → "₺1,00M", 1.855.000 → "₺1,86M", 1.250.000.000 → "₺1.250,00M"; tam tutar ekran okuyucuya verilir.
+- [x] AC-12 — Teklif yokken boş durum gösterilir; yüklenirken "Teklifler yükleniyor…", sunucu ya da ağ hatasında ve 10 saniyede yanıt gelmemesinde "Teklifler yüklenemedi", destek kodu ve "Tekrar dene" gösterilir, duyurulur; "Tekrar dene" veriyi yeniden ister.
+- [x] AC-13 — Kayıt sürerken düğme yeniden gönderilemez; kayıt başarısız olursa hata ve destek kodu gösterilir, girilenler kalır; yanıtı kaybolan kayıt yeniden denenince tek teklif ve tek müşteri oluşur.
+- [x] AC-14 — Teklif açılışı olay günlüğünde kişi, zaman ve teklif kimliğiyle yer alır; müşteri iletişim bilgisi ve tutar uygulama günlüğüne yazılmaz.
+- [x] AC-15 — Teklif Hattı ve formdaki tüm öğelere Tab ile erişilir ve etiketlidir; geçersiz kayıtta odak ilk hatalı alana gider; metin kontrastı en az 4.5:1'dir.
+- [x] AC-16 — "Kalan süreye göre tutar" kullanıcının gördüğü listeyi böler: son gün dün olan teklif "Süresi doldu", bugün ve 7 gün sonra olan "7 gün içinde", 8 ve 14 gün sonra olan "8–14 gün", 15 gün sonra olan "15 gün ve üstü" grubundadır. Grup tutarları ve adetleri üstteki toplama eşittir; boş grup "₺0" ve "0 teklif" gösterir; uyarı cümlesi yalnız "7 gün içinde" doluyken ve onun tutarı ile adediyle görünür; satış yalnız kendi tekliflerinin dağılımını görür.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 3 (ikisi onaydan önce, biri plan kontrolünde: üç eksik metin) |
+| Fix rounds | 2 (3 review, 2 VERIFY turu) |
+| Review findings: real / noise / deferred | 5 / 0 / 2 (B-30, B-31; VERIFY: 1 / 0 / 0) |
+| Regressions introduced | 0 bilinen |
+| Bugs escaped to production | 0 (ship anında; yayında değil) |
