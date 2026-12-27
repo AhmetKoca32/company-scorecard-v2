@@ -124,6 +124,8 @@ bir madde olarak yazılır. Diğer işin planı henüz yoksa karşılaştırma, 
   kökündeki `.env`'den okur; ayar yoksa 8080'e bağlanır.
 - **Veritabanı.** İki veritabanı aynı yerel PostgreSQL sunucusundadır. İkinci worktree'de `docker compose` çalıştırılmaz: iki klasör aynı compose
   projesi sayılır. `down -v` iki işin de verisini siler; başka bir iş açıkken hiçbir klasörden çalıştırılmaz.
+  API açılışta `role scorecard_app does not exist` derse, başka bir iş açıkken iletideki `down -v` uygulanmaz; rolü insan elle yaratır
+  (`CREATE ROLE` komutu `deploy/initdb/01-roles.sh` başındadır, parola `.env`'deki `DATABASE_URL` ile aynıdır).
 
 ### 5.6 Kurulum
 1 ve 2. adım ana klasörden, kalanı worktree'nin kökünden koşulur. Örnekler ikinci yer içindir; `<pg>` PostgreSQL konteynerinin adıdır.
