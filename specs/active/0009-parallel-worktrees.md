@@ -1,6 +1,6 @@
 # Spec 0009 — Aynı anda iki işi ayrı worktree'lerde yürütmek
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0009-plan.md`
 - Self-critique: done
