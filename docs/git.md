@@ -10,6 +10,7 @@
   incidents: `incident/<date>-<short-name>`; trivial changes: `trivial/<short-name>` (see below).
 - Bootstrap: `chore/bootstrap` — the bootstrap output (`workflows/bootstrap.md`), merged like
   any branch.
+- Paralel iş: her dal kendi worktree'sinde yürür, aynı anda en çok iki iş açıktır — `docs/working-rules.md`, bölüm 5.
 
 ## Commits
 - Conventional Commits, with a plan reference: `feat(catalog): paging endpoint [plan 0001/3]`.
