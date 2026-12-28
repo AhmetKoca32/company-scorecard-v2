@@ -45,3 +45,11 @@ func TestValidIDAcceptsCanonicalUUIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestAtomicallyRejectsBadOrganizationID(t *testing.T) {
+	p, called := &failingPool{}, false
+	err := tenant.Atomically(t.Context(), p, "x", func(context.Context) error { called = true; return nil })
+	if !errors.Is(err, tenant.ErrBadOrganization) || p.begun || called {
+		t.Errorf("a bad id must not open a transaction or run fn: %v", err)
+	}
+}

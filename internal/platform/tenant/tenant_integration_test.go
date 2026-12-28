@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -377,5 +378,85 @@ func TestIntegrationOrganizationsAreTenantBound(t *testing.T) {
 		if sqlState(err) != "42501" {
 			t.Errorf("%q: the runtime role must be refused (42501), got %v", stmt, err)
 		}
+	}
+}
+
+// 0010/AC-1, AC-13: what several WithTx calls write inside Atomically stays together or goes together,
+// on one connection (the pool has no second one, so a call that asked for it would hang).
+func TestIntegrationAtomicallyIsAllOrNothing(t *testing.T) {
+	w := newWorld(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	add := func(ctx context.Context, org, label string) error {
+		return tenant.WithTx(ctx, w.runtime, org, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `insert into fx_items (id, organization_id, label) values (gen_random_uuid(), $1, $2)`, org, label)
+			return err
+		})
+	}
+	labels := func() int {
+		return count(t.Context(), t, w.admin, `select count(*) from fx_items where label like 'x%'`)
+	}
+	boom := errors.New("boom")
+
+	err := tenant.Atomically(ctx, w.runtime, orgA, func(ctx context.Context) error {
+		if err := add(ctx, orgA, "x1"); err != nil {
+			return err
+		}
+		if n := labels(); n != 0 {
+			t.Errorf("%d rows seen from outside before the end", n)
+		}
+		return boom
+	})
+	if !errors.Is(err, boom) || labels() != 0 {
+		t.Fatalf("an error undoes the finished steps too: %v, %d rows", err, labels())
+	}
+
+	// a step that fails is undone alone when the caller goes on, and leaves the transaction usable
+	err = tenant.Atomically(ctx, w.runtime, orgA, func(ctx context.Context) error {
+		if err := add(ctx, orgA, "x1"); err != nil {
+			return err
+		}
+		if err := add(ctx, orgA, "x\x00"); err == nil {
+			t.Error("the database takes no NUL")
+		}
+		if err := tenant.WithTx(ctx, w.runtime, orgA, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `insert into fx_items (id, organization_id, label) values (gen_random_uuid(), $1, 'x2')`, orgA); err != nil {
+				return err
+			}
+			return boom
+		}); !errors.Is(err, boom) {
+			t.Errorf("the step's error: %v", err)
+		}
+		// another organization cannot be reached from here, and the binding holds
+		if err := add(ctx, orgB, "x3"); !errors.Is(err, tenant.ErrOtherOrganization) {
+			t.Errorf("another organization: %v", err)
+		}
+		return tenant.WithTx(ctx, w.runtime, orgA, func(tx pgx.Tx) error {
+			if n := count(ctx, t, tx, `select count(*) from fx_items where organization_id <> '`+orgA+`'`); n != 0 {
+				t.Errorf("%d foreign rows", n)
+			}
+			return nil
+		})
+	})
+	if err != nil || labels() != 1 {
+		t.Errorf("want the first row alone: %v, %d rows", err, labels())
+	}
+
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("the panic must go on")
+			}
+		}()
+		_ = tenant.Atomically(ctx, w.runtime, orgA, func(ctx context.Context) error {
+			_ = add(ctx, orgA, "x4")
+			panic("boom")
+		})
+	}()
+	if labels() != 1 {
+		t.Error("a panic undoes the finished steps")
+	}
+	if n := count(ctx, t, w.runtime, `select count(*) from fx_items`); n != 0 {
+		t.Errorf("the binding stayed on the connection: %d rows", n)
 	}
 }
