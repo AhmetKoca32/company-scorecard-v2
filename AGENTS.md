@@ -10,6 +10,7 @@
 recommendation; ship, a Critical finding and a sensitive area stay human; `human` restores four human gates (ANEW-0013).
 **Start work** with `/new-feature` in lite (it chains the segments and asks at each human gate) or with
 `/analyze` in strict (one segment per role). Segment commands always stop (`workflows/segments.md`).
+Each job runs in its own worktree, at most two at a time: `docs/working-rules.md`, section 5.
 Once the plan approval is committed the agent stops, in every flow; BUILD starts in a new session unless the human says to go on.
 `docs/working-rules.md` replaces ANEW text on two points only: the session boundary after plan approval, and which breaks a
 later VERIFY round repeats; never the invariant rules, a gate or `docs/testing.md`.
@@ -32,7 +33,7 @@ later VERIFY round repeats; never the invariant rules, a gate or `docs/testing.m
 |---|---|
 | Architecture · domain · conventions | `docs/architecture.md` · `docs/domain.md` · `docs/conventions.md` |
 | Testing · security · git rules | `docs/testing.md` · `docs/security.md` · `docs/git.md` |
-| Project working rules (sessions, breaks, model levels) | `docs/working-rules.md` |
+| Project working rules (sessions, breaks, model levels, parallel work) | `docs/working-rules.md` |
 | Decisions (ADRs) · roles · every command | `docs/decisions/` · `docs/roles/` · `docs/commands.md` |
 | Specs · plans · backlog | `specs/active/` · `specs/plans/` · `specs/done/` · `specs/backlog.md` |
 | Processes · prompts · recovery ramps | `workflows/` · `prompts/` · `prompts/recovery/` |
