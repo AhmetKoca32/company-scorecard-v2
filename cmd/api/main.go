@@ -15,6 +15,8 @@ import (
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/app"
 	idhttp "github.com/AhmetKoca32/company-scorecard-v2/internal/identity/http"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/infra"
+	japp "github.com/AhmetKoca32/company-scorecard-v2/internal/jobs/app"
+	jinfra "github.com/AhmetKoca32/company-scorecard-v2/internal/jobs/infra"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/clock"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/config"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/db"
@@ -108,7 +110,12 @@ func run() error {
 		TrustedProxies: auth.TrustedProxies, CookieSecure: auth.CookieSecure, Now: clk.Now,
 	})
 
-	quotesSvc, quotes, err := newQuotes(svc, pool.Pool, clk, cfg.QuoteWriteRatePerMinute, cfg.QuoteDetailRatePerMinute)
+	jobStore := jinfra.NewPostgres(pool.Pool)
+	quotesSvc, quotes, err := newQuotes(svc, japp.NewQuoteJobs(jobStore), pool.Pool, clk, cfg.QuoteWriteRatePerMinute, cfg.QuoteDetailRatePerMinute)
+	if err != nil {
+		return err
+	}
+	jobs, err := newJobs(svc, quotesSvc, jobStore, pool.Pool, clk, cfg.QuoteWriteRatePerMinute, cfg.QuoteDetailRatePerMinute)
 	if err != nil {
 		return err
 	}
@@ -117,7 +124,7 @@ func run() error {
 		return err
 	}
 
-	srv := server.NewHTTP(cfg.Addr, server.New(pool, identity.Routes, scorecard.Routes, quotes.Routes))
+	srv := server.NewHTTP(cfg.Addr, server.New(pool, identity.Routes, scorecard.Routes, quotes.Routes, jobs.Routes))
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	slog.Info("api listening", "addr", cfg.Addr)

@@ -4,7 +4,9 @@
 
 create or replace function quotes_guard_change() returns trigger language plpgsql as $$
 begin
-  if old.status in ('won', 'lost', 'abandoned') and not (old.status = 'won' and new.status = 'sent') then
+  -- A win can be undone, and nothing else of the row changes with it.
+  if old.status in ('won', 'lost', 'abandoned') and not (old.status = 'won' and new.status = 'sent'
+      and to_jsonb(new) - array['status', 'version'] = to_jsonb(old) - array['status', 'version']) then
     raise exception 'a concluded quote cannot change';
   end if;
   if new.version <> old.version + 1 then
@@ -36,7 +38,8 @@ create table jobs (
   seq integer not null check (seq >= 1),
   customer_id uuid not null,
   title text not null check (char_length(title) between 1 and 200),
-  -- The quote the job came from, its revision then in force and who is responsible for it. All three or none.
+  -- The quote the job came from, its revision then in force and who is responsible for it. All three or
+  -- none. The revision has no foreign key: it is read from the quote under its lock.
   quote_id uuid,
   quote_rev integer,
   responsible_id uuid,
@@ -55,7 +58,6 @@ create table jobs (
   constraint jobs_source_check check ((quote_id is null) = (quote_rev is null) and (quote_id is null) = (responsible_id is null)),
   constraint jobs_customer_fk foreign key (organization_id, customer_id) references customers (organization_id, id),
   constraint jobs_quote_fk foreign key (organization_id, quote_id) references quotes (organization_id, id),
-  constraint jobs_revision_fk foreign key (quote_id, quote_rev) references quote_revisions (quote_id, rev),
   constraint jobs_responsible_fk foreign key (organization_id, responsible_id) references users (organization_id, id),
   constraint jobs_created_by_fk foreign key (organization_id, created_by) references users (organization_id, id)
 );
