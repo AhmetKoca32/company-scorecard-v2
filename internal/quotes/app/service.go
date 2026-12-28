@@ -16,6 +16,7 @@ import (
 type Deps struct {
 	Store     Store
 	Actors    Actors
+	Jobs      Jobs
 	TitleKeys TitleKeys
 	Attempts  Attempts
 	Clock     Clock
@@ -28,8 +29,8 @@ type Service struct{ d Deps }
 
 // NewService builds a Service.
 func NewService(d Deps) (*Service, error) {
-	if d.Store == nil || d.Actors == nil || d.TitleKeys == nil || d.Attempts == nil || d.Clock == nil || d.IDs == nil {
-		return nil, errors.New("quotes: service needs Store, Actors, TitleKeys, Attempts, Clock and IDs")
+	if d.Store == nil || d.Actors == nil || d.Jobs == nil || d.TitleKeys == nil || d.Attempts == nil || d.Clock == nil || d.IDs == nil {
+		return nil, errors.New("quotes: service needs Store, Actors, Jobs, TitleKeys, Attempts, Clock and IDs")
 	}
 	if d.Log == nil {
 		d.Log = slog.Default()

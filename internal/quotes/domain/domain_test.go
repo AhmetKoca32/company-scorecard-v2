@@ -232,10 +232,10 @@ func TestBucketsSumToTotal(t *testing.T) {
 }
 
 func TestAccessMatrix(t *testing.T) {
-	all := []Action{ReadCustomers, AddCustomer, ReadQuotes, OpenQuote, ChangeQuote}
-	for role, want := range map[Role][5]bool{
-		RoleOwner: {true, true, true, true, true}, RoleSales: {true, true, true, true, true},
-		RoleFinance: {true, false, true, false, false}, RoleViewer: {},
+	all := []Action{ReadCustomers, AddCustomer, ReadQuotes, OpenQuote, ChangeQuote, UndoWin}
+	for role, want := range map[Role][6]bool{
+		RoleOwner: {true, true, true, true, true, true}, RoleSales: {true, true, true, true, true, false},
+		RoleFinance: {true, false, true, false, false, false}, RoleViewer: {},
 		"": {}, "Owner": {}, "admin": {},
 	} {
 		for i, a := range all {

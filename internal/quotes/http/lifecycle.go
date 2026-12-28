@@ -122,6 +122,19 @@ type closingJSON struct {
 	By      string  `json:"by"`
 }
 
+type undoneJSON struct {
+	On     string `json:"on"`
+	By     string `json:"by"`
+	Reason string `json:"reason"`
+}
+
+// jobRefJSON carries the job's version: undoing a win names the job the screen showed.
+type jobRefJSON struct {
+	ID      string `json:"id"`
+	Number  string `json:"number"`
+	Version int    `json:"version"`
+}
+
 type detailJSON struct {
 	viewerJSON
 	datesJSON
@@ -138,10 +151,14 @@ type detailJSON struct {
 	StatusSince string         `json:"status_since"`
 	Revisions   []revisionJSON `json:"revisions"`
 	Closing     *closingJSON   `json:"closing"`
+	Undone      *undoneJSON    `json:"undone"` // null unless a win was taken back
+	Job         *jobRefJSON    `json:"job"`    // the active one
 	Actions     struct {
 		Send     bool     `json:"send"`
 		Revise   bool     `json:"revise"`
 		Outcomes []string `json:"outcomes"`
+		OpenJob  bool     `json:"open_job"`
+		UndoWin  bool     `json:"undo_win"`
 	} `json:"actions"`
 }
 
@@ -166,6 +183,13 @@ func detailOf(d app.Detail) detailJSON {
 	} else {
 		out.DaysLeft = &d.DaysLeft
 	}
+	if u := d.Undone; u != nil {
+		out.Undone = &undoneJSON{day(u.On), u.By, u.Note}
+	}
+	if j := d.Job; j != nil {
+		out.Job = &jobRefJSON{j.ID, j.Number, j.Version}
+	}
+	out.Actions.OpenJob, out.Actions.UndoWin = d.MayOpenJob, d.MayUndoWin
 	out.Actions.Send, out.Actions.Revise, out.Actions.Outcomes = d.MaySend, d.MayRevise, make([]string, len(d.Outcomes))
 	for i, o := range d.Outcomes {
 		out.Actions.Outcomes[i] = string(o)

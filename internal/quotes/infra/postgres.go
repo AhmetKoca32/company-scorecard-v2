@@ -230,3 +230,34 @@ func (p *Postgres) OpenTotal(ctx context.Context, orgID string) (app.OpenTotal, 
 	})
 	return t, err
 }
+
+// CustomerTitles reads the titles of the organization's customers among ids.
+func (p *Postgres) CustomerTitles(ctx context.Context, orgID string, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	err := tenant.WithTx(ctx, p.pool, orgID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select id::text, title from customers where organization_id = $1 and id = any($2)`, orgID, ids)
+		if err != nil {
+			return err
+		}
+		var id, title string
+		_, err = pgx.ForEachRow(rows, []any{&id, &title}, func() error { out[id] = title; return nil })
+		return err
+	})
+	return out, err
+}
+
+// QuoteNumbers reads the visible ids of the organization's quotes among ids.
+func (p *Postgres) QuoteNumbers(ctx context.Context, orgID string, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	err := tenant.WithTx(ctx, p.pool, orgID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select id::text, year, seq from quotes where organization_id = $1 and id = any($2)`, orgID, ids)
+		if err != nil {
+			return err
+		}
+		var id string
+		var year, seq int
+		_, err = pgx.ForEachRow(rows, []any{&id, &year, &seq}, func() error { out[id] = domain.Number(year, seq); return nil })
+		return err
+	})
+	return out, err
+}

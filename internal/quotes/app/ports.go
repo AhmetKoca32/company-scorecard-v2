@@ -148,6 +148,13 @@ type Store interface {
 	// Quote finds a quote in any state, or ErrNoRow: the organization's, and one user's when
 	// responsibleID is not empty.
 	Quote(ctx context.Context, orgID, responsibleID, id string) (Quote, error)
+	// LockQuote is Quote inside tenant.Atomically: it waits for a concurrent change of the quote and keeps
+	// others out until the transaction ends.
+	LockQuote(ctx context.Context, orgID, responsibleID, id string) (Quote, error)
+	// CustomerTitles gives the titles of the organization's customers among ids.
+	CustomerTitles(ctx context.Context, orgID string, ids []string) (map[string]string, error)
+	// QuoteNumbers gives the visible ids of the organization's quotes among ids.
+	QuoteNumbers(ctx context.Context, orgID string, ids []string) (map[string]string, error)
 	// History reads how q came to be as it is: nothing that happened after q was read is in it.
 	History(ctx context.Context, orgID string, q Quote) (History, error)
 	// ChangeQuote stores c, its revision if it has one and its event, all or nothing. ErrTaken when the
@@ -161,6 +168,18 @@ type Store interface {
 	ClosedQuotes(ctx context.Context, orgID, responsibleID string, from, to time.Time) ([]ClosedQuote, error)
 	// FirstClosed is when the first of them was ever concluded, or ErrNoRow.
 	FirstClosed(ctx context.Context, orgID, responsibleID string) (time.Time, error)
+}
+
+// JobRef is the active job of a quote. Version is the job's own.
+type JobRef struct {
+	ID, Number string
+	Version    int
+}
+
+// Jobs answers for the jobs module, which this one never asks to change anything.
+type Jobs interface {
+	// ActiveJob gives the job of a quote; false when it has none.
+	ActiveJob(ctx context.Context, a Actor, quoteID string) (JobRef, bool, error)
 }
 
 // TitleKeys gives the form titles are compared in.

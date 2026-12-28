@@ -34,9 +34,14 @@ type Detail struct {
 	StatusSince time.Time
 	Revisions   []RevisionRow // the last first
 	Closing     *Closing      // nil while the quote is open
+	// Undone is how the quote's last win was taken back; nil when none was, or it is won again.
+	Undone *Closing
+	Job    *JobRef // the active job, nil when there is none
 	// What the actor may do to the quote now.
 	MaySend, MayRevise bool
 	Outcomes           []QuoteStatus
+	// MayOpenJob: the quote is won and has no active job.
+	MayOpenJob, MayUndoWin bool
 	Dates
 }
 
@@ -99,10 +104,24 @@ func (s *Service) detailOf(ctx context.Context, a Actor, p Profile, q Quote) (De
 		last := h.Changes[n-1]
 		d.Closing = &Closing{Change: last, By: names[last.ActorID], On: domain.DayOf(last.At, loc)}
 	}
+	won := q.Status == domain.StatusWon
+	if u, ok := domain.LastUndo(h.Changes); ok && !won {
+		d.Undone = &Closing{Change: u, By: names[u.ActorID], On: domain.DayOf(u.At, loc)}
+	}
+	if won { // no other state has an active job
+		switch j, ok, err := s.d.Jobs.ActiveJob(ctx, a, q.ID); {
+		case err != nil:
+			return Detail{}, fmt.Errorf("quotes: job: %w", err)
+		case ok:
+			d.Job = &j
+		}
+	}
+	d.MayUndoWin = won && p.Role.May(domain.UndoWin)
 	if p.Role.May(domain.ChangeQuote) {
 		_, d.MaySend = q.Status.After(domain.OpSend)
 		_, d.MayRevise = q.Status.After(domain.OpRevise)
 		d.Outcomes = q.Status.OutcomesFrom()
+		d.MayOpenJob = won && d.Job == nil
 	}
 	return d, nil
 }
