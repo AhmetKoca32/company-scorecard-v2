@@ -1,6 +1,6 @@
 # Spec 0009 — Aynı anda iki işi ayrı worktree'lerde yürütmek
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0009-plan.md`
 - Self-critique: done
@@ -67,33 +67,33 @@ none — no user interface
 - Split: tek spec, 10 kriter; tek bir çalışma kuralını anlatır, bölünmesi önerilmedi.
 
 ## Acceptance criteria
-- [ ] AC-1 — `docs/working-rules.md` iki iş sınırını, neyin iş sayıldığını, işin ne zaman başlayıp bittiğini, üçüncü iş istenince ne yapılacağını ve
+- [x] AC-1 — `docs/working-rules.md` iki iş sınırını, neyin iş sayıldığını, işin ne zaman başlayıp bittiğini, üçüncü iş istenince ne yapılacağını ve
   acil olay istisnasını yazar.
-- [ ] AC-2 — Belge worktree'nin yerini, `origin/main`'den açıldığını, oturumun yalnız kendi worktree'sine yazdığını ve ana klasörde iş yapılmadığını yazar.
-- [ ] AC-3 — Dört satırlık kesişme tablosu belgededir ve karşılaştırma sonucunun plana yazılmasını ister.
-- [ ] AC-4 — Belge açık işlerden yalnız birinin migrasyon yazdığını ve diğerinin ne zaman numara alacağını yazar.
-- [ ] AC-5 — İki uygulama aynı anda, tablodaki adres, port ve veritabanlarıyla çalışır. Aynı tarayıcıda ikisine de giriş yapılır; sayfalar yenilenince iki
+- [x] AC-2 — Belge worktree'nin yerini, `origin/main`'den açıldığını, oturumun yalnız kendi worktree'sine yazdığını ve ana klasörde iş yapılmadığını yazar.
+- [x] AC-3 — Dört satırlık kesişme tablosu belgededir ve karşılaştırma sonucunun plana yazılmasını ister.
+- [x] AC-4 — Belge açık işlerden yalnız birinin migrasyon yazdığını ve diğerinin ne zaman numara alacağını yazar.
+- [x] AC-5 — İki uygulama aynı anda, tablodaki adres, port ve veritabanlarıyla çalışır. Aynı tarayıcıda ikisine de giriş yapılır; sayfalar yenilenince iki
   oturum da açık kalır ve birinde eklenen kayıt diğerinde görünmez.
-- [ ] AC-6 — Hiçbir ayar verilmezse web uygulaması bugünkü gibi 5173'te açılır ve 8080'deki API'ye bağlanır.
-- [ ] AC-7 — Kurulum listesi temiz bir worktree'de baştan sona uygulanınca uygulama açılır. Liste `.env`'i insanın kopyaladığını ve ikinci worktree'de
+- [x] AC-6 — Hiçbir ayar verilmezse web uygulaması bugünkü gibi 5173'te açılır ve 8080'deki API'ye bağlanır.
+- [x] AC-7 — Kurulum listesi temiz bir worktree'de baştan sona uygulanınca uygulama açılır. Liste `.env`'i insanın kopyaladığını ve ikinci worktree'de
   `docker compose` çalıştırılmayacağını nedeniyle yazar.
-- [ ] AC-8 — Belge sırayla birleştirmeyi, açık kalan işin `origin/main`'i birleştirip tam kontrolü yeniden koşmasını ve kapanış adımlarını, kaydedilmemiş ya
+- [x] AC-8 — Belge sırayla birleştirmeyi, açık kalan işin `origin/main`'i birleştirip tam kontrolü yeniden koşmasını ve kapanış adımlarını, kaydedilmemiş ya
   da gönderilmemiş değişikliğin korunması dahil, yazar.
-- [ ] AC-9 — `docs/git.md` kurala gönderme yapar, ADR kabul edilmiştir ve hiçbir proje belgesi kuralla çelişmez.
-- [ ] AC-10 — Korunan: `AGENTS.md`'nin değişmez kuralları ve onay kapıları aynıdır; `internal/`, `cmd/`, `migrations/` ve `scripts/` altında hiçbir dosya değişmez.
+- [x] AC-9 — `docs/git.md` kurala gönderme yapar, ADR kabul edilmiştir ve hiçbir proje belgesi kuralla çelişmez.
+- [x] AC-10 — Korunan: `AGENTS.md`'nin değişmez kuralları ve onay kapıları aynıdır; `internal/`, `cmd/`, `migrations/` ve `scripts/` altında hiçbir dosya değişmez.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 1 (ilk taslak onaylandı; plan 2 denetim turu gördü) |
+| Fix rounds | 1 (1 review, 1 VERIFY turu) |
+| Review findings: real / noise / deferred | 3 / 0 / 1 (VERIFY: 0 / 0 / 0) |
+| Regressions introduced | 0 bilinen |
+| Bugs escaped to production | 0 (ship anında) |
