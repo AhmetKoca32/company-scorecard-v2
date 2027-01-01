@@ -201,6 +201,15 @@ func TestErrorsOnTheWire(t *testing.T) {
 	}
 }
 
+// A new job whose key opened another one before: the answer names that job.
+func TestSavedEarlierNamesTheJob(t *testing.T) {
+	s := &stub{opened: app.Opened{Job: app.Ref{ID: "j1", Number: "İŞ-001"}}, err: app.ErrSavedEarlier}
+	rec := send(t, handler(t, s, &bytes.Buffer{}, 100), "u1", http.MethodPost, "/api/v1/jobs", `{}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"job":{"id":"j1","number":"İŞ-001"}`) || rec.Header().Get("Content-Type") != "application/problem+json" {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestReadsOnTheWire(t *testing.T) {
 	day := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	quote := app.Ref{ID: "q1", Number: "TKF-2027-001"}

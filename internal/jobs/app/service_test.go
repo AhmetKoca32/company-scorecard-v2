@@ -178,8 +178,8 @@ func TestRepeatedOpening(t *testing.T) {
 	} {
 		other := in
 		change(&other)
-		if _, err := s.OpenDirect(t.Context(), actor, other); !errors.Is(err, ErrSavedEarlier) {
-			t.Errorf("another %s: %v", name, err)
+		if o, err := s.OpenDirect(t.Context(), actor, other); !errors.Is(err, ErrSavedEarlier) || o.Job != (Ref{jobID, "İŞ-003"}) {
+			t.Errorf("another %s: %+v, %v", name, o, err)
 		}
 	}
 	if len(f.opened) != 0 {

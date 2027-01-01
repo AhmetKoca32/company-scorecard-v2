@@ -11,13 +11,15 @@ import {
   signOut,
   subscribe,
 } from "./auth/session";
+import JobDetailPage from "./jobs/JobDetailPage";
+import JobsPage from "./jobs/JobsPage";
 import ClosedView from "./quotes/ClosedView";
 import QuoteDetailPage from "./quotes/QuoteDetailPage";
 import QuotesPage from "./quotes/QuotesPage";
 import ScorecardPage from "./scorecard/ScorecardPage";
 import { texts } from "./scorecard/labels";
 import { common } from "./shell/labels";
-import { focusMain, useHash, viewFor } from "./shell/route";
+import { focusMain, useHash, viewFor, type View } from "./shell/route";
 
 /**
  * Uygulama kabuğu. Açılışta yenileme çerezi ile oturum geri yüklenmeye çalışılır; o sürece kabuk
@@ -61,7 +63,7 @@ function Screens({ role }: { role: string }) {
   const view = viewFor(useHash(), role);
   const { screen } = view;
   // Dönem değişince ekran aynıdır: odak dönem seçiminde kalır.
-  const place = view.screen === "teklif" ? view.id : view.screen === "teklif-hatti" && view.closed ? "sonuclanan" : screen;
+  const place = placeOf(view);
   const shown = useRef(place);
   useEffect(() => {
     if (shown.current === place) return;
@@ -71,7 +73,16 @@ function Screens({ role }: { role: string }) {
   const shell = { onSignOut: () => void signOut(), onExpired: expireSession };
   if (view.screen === "karne") return <ScorecardPage {...shell} />;
   if (view.screen === "teklif") return <QuoteDetailPage key={view.id} id={view.id} {...shell} />;
+  if (view.screen === "is") return <JobDetailPage key={view.id} id={view.id} {...shell} />;
+  if (view.screen === "isler") return <JobsPage key={place} cancelled={view.cancelled} {...shell} />;
   return view.closed ? <ClosedView quarter={view.quarter} {...shell} /> : <QuotesPage {...shell} />;
+}
+
+/** Ekranın içindeki yer: değişince odak yeni içeriğe geçer. */
+function placeOf(view: View): string {
+  if (view.screen === "teklif" || view.screen === "is") return view.id;
+  if (view.screen === "teklif-hatti" && view.closed) return "sonuclanan";
+  return view.screen === "isler" && view.cancelled ? "iptal-edilen" : view.screen;
 }
 
 function SessionExpired() {

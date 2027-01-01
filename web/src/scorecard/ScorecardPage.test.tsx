@@ -213,7 +213,7 @@ describe("Karne ekranı", () => {
   });
 
   it.each([
-    ["sales", ["Karne", "Teklif Hattı"]],
+    ["sales", ["Karne", "Teklif Hattı", "İşler ve Gelir"]],
     ["viewer", ["Karne"]],
   ])("yan menü %s için; etkin öğe Karne'dir", async (role, menu) => {
     setSession({ accessToken: "t", expiresAt: "x", user: { id: "u", role, organization: { id: "o" } } });
@@ -231,6 +231,7 @@ describe("Karne ekranı", () => {
     const order: Array<HTMLElement> = [
       screen.getByRole("link", { name: "Karne" }),
       screen.getByRole("link", { name: "Teklif Hattı" }),
+      screen.getByRole("link", { name: "İşler ve Gelir" }),
       screen.getByRole("button", { name: "Çıkış" }),
       screen.getByRole("button", { name: "Tekrar dene" }),
     ];
@@ -239,7 +240,7 @@ describe("Karne ekranı", () => {
       expect(el).toHaveFocus();
     }
     expect(document.querySelectorAll("a, button, input, select, textarea")).toHaveLength(order.length);
-    order[2]?.focus();
+    order[3]?.focus();
     await user.keyboard("{Enter}");
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });

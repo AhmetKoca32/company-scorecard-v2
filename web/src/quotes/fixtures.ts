@@ -60,6 +60,8 @@ const revision = (over: Partial<Revision>): Revision => ({
   ...over,
 });
 
+const noJobActions = { open_job: false, undo_win: false };
+
 /** Gönderilmiş, bir kez revize edilmiş teklif; bütün işlemler yapılabilir. */
 export const detail = (over: Partial<QuoteDetail> = {}): QuoteDetail => ({
   user: { name: "Ayşe Yılmaz", role: "owner" },
@@ -82,15 +84,17 @@ export const detail = (over: Partial<QuoteDetail> = {}): QuoteDetail => ({
   status_since: "2026-12-26",
   revisions: [revision({ rev: 1, amount_kurus: 49_500_000, note: "Bakım ziyareti ayda bire indirildi.", author: "Can Er", added_on: "2026-12-23" }), revision({})],
   closing: null,
-  actions: { send: false, revise: true, outcomes: ["won", "lost", "abandoned"] },
+  undone: null,
+  job: null,
+  actions: { ...noJobActions, send: false, revise: true, outcomes: ["won", "lost", "abandoned"] },
   ...over,
 });
 
 export const draftDetail = (over: Partial<QuoteDetail> = {}): QuoteDetail =>
-  detail({ version: 0, rev: 0, amount_kurus: 52_000_000, status: "draft", status_since: "2026-12-21", revisions: [revision({})], actions: { send: true, revise: true, outcomes: ["abandoned"] }, ...over });
+  detail({ version: 0, rev: 0, amount_kurus: 52_000_000, status: "draft", status_since: "2026-12-21", revisions: [revision({})], actions: { ...noJobActions, send: true, revise: true, outcomes: ["abandoned"] }, ...over });
 
 export const revisingDetail = (over: Partial<QuoteDetail> = {}): QuoteDetail =>
-  detail({ status: "revising", actions: { send: true, revise: true, outcomes: ["lost", "abandoned"] }, ...over });
+  detail({ status: "revising", actions: { ...noJobActions, send: true, revise: true, outcomes: ["lost", "abandoned"] }, ...over });
 
 export const lostDetail = (over: Partial<QuoteDetail> = {}): QuoteDetail =>
   detail({
@@ -99,7 +103,17 @@ export const lostDetail = (over: Partial<QuoteDetail> = {}): QuoteDetail =>
     days_left: null,
     status_since: "2026-12-27",
     closing: { outcome: "lost", on: "2026-12-27", reason: "other", note: "Yatırım ertelendi.", by: "Ayşe Yılmaz" },
-    actions: { send: false, revise: false, outcomes: [] },
+    actions: { ...noJobActions, send: false, revise: false, outcomes: [] },
+    ...over,
+  });
+
+/** İşiyle birlikte kazanılmış teklif, sahibin gözünden. */
+export const wonDetail = (over: Partial<QuoteDetail> = {}): QuoteDetail =>
+  lostDetail({
+    status: "won",
+    closing: { outcome: "won", on: "2026-12-27", reason: null, note: null, by: "Can Er" },
+    job: { id: "01900000-0000-7000-8000-000000000103", number: "İŞ-003", version: 2 },
+    actions: { send: false, revise: false, outcomes: [], open_job: false, undo_win: true },
     ...over,
   });
 

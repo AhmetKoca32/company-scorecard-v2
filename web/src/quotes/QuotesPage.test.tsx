@@ -214,6 +214,7 @@ describe("listenin durumları", () => {
     const order = [
       screen.getByRole("link", { name: "Karne" }),
       screen.getByRole("link", { name: "Teklif Hattı" }),
+      screen.getByRole("link", { name: "İşler ve Gelir" }),
       screen.getByRole("button", { name: "Çıkış" }),
       screen.getByRole("button", { name: "+ Yeni Teklif" }),
       screen.getByRole("link", { name: "Açık" }),

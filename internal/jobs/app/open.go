@@ -93,7 +93,8 @@ func (s *Service) store(ctx context.Context, n NewJob, f PlanFields) (job Ref, r
 
 // openedBefore answers a request whose key opened a job before. It is compared with the job as it was
 // opened: its first plan, whatever plans came after, and no month is judged again, so a retry after
-// midnight does not trip over one that was good when it was first sent. ErrNoRow when the key is new.
+// midnight does not trip over one that was good when it was first sent. ErrNoRow when the key is new;
+// with ErrSavedEarlier comes the job that was opened.
 func (s *Service) openedBefore(ctx context.Context, n NewJob, f PlanFields) (Ref, error) {
 	org := n.Actor.OrganizationID
 	j, err := s.d.Store.ByRequest(ctx, n.Actor, n.RequestKey)
@@ -109,7 +110,7 @@ func (s *Service) openedBefore(ctx context.Context, n NewJob, f PlanFields) (Ref
 		return Ref{}, err
 	}
 	if !same || j.QuoteID != quoteID || j.CustomerID != n.CustomerID || j.Title != n.Title || j.Amount != n.Amount {
-		return Ref{}, ErrSavedEarlier
+		return Ref{j.ID, j.Number()}, ErrSavedEarlier
 	}
 	return Ref{j.ID, j.Number()}, nil
 }

@@ -156,6 +156,10 @@ func (h *Handler) openDirect(w http.ResponseWriter, r *http.Request, a app.Actor
 		writeJSON(w, http.StatusCreated, doneJSON{refOf(&o.Job), nil})
 		return
 	}
+	if errors.Is(err, app.ErrSavedEarlier) { // the screen names the job the first attempt opened
+		writeSaved(w, o.Job)
+		return
+	}
 	h.done(w, r, a, &o.Job, nil, err)
 }
 

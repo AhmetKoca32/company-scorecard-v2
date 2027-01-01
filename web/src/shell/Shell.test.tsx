@@ -2,8 +2,9 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../App";
 import { setSession } from "../auth/session";
+import { jobDetail, jobId, jobList } from "../jobs/fixtures";
 import { closedList, detail, quoteId, quoteList } from "../quotes/fixtures";
-import { screenFor, seesQuotes, viewFor } from "./route";
+import { arrivalText, goWith, screenFor, seesQuotes, viewFor } from "./route";
 
 /** Oturumu verilen rolle açılan uygulama; istenen adresleri kaydeder. */
 function open(role: string, hash: string) {
@@ -21,6 +22,9 @@ function open(role: string, hash: string) {
     closed: closedList({ user }),
     "closed?quarter=2026-Q3": closedList({ user, quarter: "2026-Q3" }),
     [quoteId]: detail({ user }),
+    "jobs?view=active": jobList({ user }),
+    "jobs?view=cancelled": jobList({ user, jobs: [] }),
+    [jobId]: jobDetail({ user, quote: { id: quoteId, number: "TKF-2026-013", rev: 1 } }),
   };
   const calls: string[] = [];
   vi.stubGlobal(
@@ -51,6 +55,7 @@ describe("kabuk ve ekran seçimi", () => {
     expect(menu().map((l) => [l.textContent, l.getAttribute("aria-current")])).toEqual([
       ["Karne", null],
       ["Teklif Hattı", "page"],
+      ["İşler ve Gelir", null],
     ]);
   });
 
@@ -92,7 +97,54 @@ describe("kabuk ve ekran seçimi", () => {
     for (const other of ["#teklif", "#teklif/", "#teklif-hatti/baska"]) expect(at(other)).toEqual({ screen: "karne" });
   });
 
-  it.each([`#teklif/${quoteId}`, "#teklif-hatti/sonuclanan"])("görüntüleyicide %s Karne'yi açar ve teklif istenmez", async (hash) => {
+  it("adres iş görünümünü ve işi taşır", () => {
+    const at = (hash: string) => viewFor(hash, "finance");
+    expect(at("#isler")).toEqual({ screen: "isler", cancelled: false });
+    expect(at("#isler/iptal-edilen")).toEqual({ screen: "isler", cancelled: true });
+    expect(at(`#is/${jobId}`)).toEqual({ screen: "is", id: jobId });
+    for (const other of ["#isler/baska", "#is", "#is/", "#isl"]) expect(at(other)).toEqual({ screen: "karne" });
+  });
+
+  it("iş ayrıntısı adresle açılır; menüde İşler ve Gelir seçilidir", async () => {
+    open("sales", `#is/${jobId}`);
+    await screen.findByRole("heading", { level: 1, name: "Enerji İzleme Yazılımı" });
+    expect(menu().map((l) => l.getAttribute("aria-current"))).toEqual([null, null, "page"]);
+  });
+
+  it("listeden işe, işten teklife gidilir; geri tuşu gelinen yere döner, odak her seferinde yeni içeriğe geçer", async () => {
+    open("owner", "#isler");
+    const user = userEvent.setup();
+    const arrived = async (name: string) => {
+      await screen.findByRole("heading", { level: 1, name });
+      await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
+    };
+    await user.click(await screen.findByRole("link", { name: "İptal edilen" }));
+    expect(await screen.findByText("İptal edilen iş yok")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
+    await user.click(screen.getByRole("link", { name: "Aktif" }));
+    await user.click(await screen.findByRole("link", { name: "Enerji İzleme Yazılımı" }));
+    await arrived("Enerji İzleme Yazılımı");
+    await user.click(screen.getByRole("link", { name: "TKF-2026-013 · R1" }));
+    await arrived("Yıllık Bakım Sözleşmesi");
+    act(() => window.history.back());
+    await arrived("Enerji İzleme Yazılımı");
+    act(() => window.history.back());
+    await arrived("İşler ve Gelir");
+    expect(window.location.hash).toBe("#isler");
+  });
+
+  it("başka ekrana taşınan mesaj, o ekrandan çıkılınca biter", async () => {
+    act(() => goWith("#isler", "tamam"));
+    expect(arrivalText()).toBe("tamam");
+    await waitFor(() => expect(window.location.hash).toBe("#isler"));
+    window.location.hash = "#karne";
+    await waitFor(() => expect(arrivalText()).toBeNull());
+    await new Promise((r) => setTimeout(r));
+    window.location.hash = "#isler";
+    expect(arrivalText()).toBeNull();
+  });
+
+  it.each([`#teklif/${quoteId}`, "#teklif-hatti/sonuclanan", "#isler", "#isler/iptal-edilen", `#is/${jobId}`])("görüntüleyicide %s Karne'yi açar ve kayıt istenmez", async (hash) => {
     const calls = open("viewer", hash);
     await scorecardOpen();
     expect(calls).toEqual(["refresh", "scorecard"]);
@@ -101,7 +153,7 @@ describe("kabuk ve ekran seçimi", () => {
   it("ayrıntı adresle açılır (yenileme) ve menüde Teklif Hattı seçili kalır", async () => {
     open("owner", `#teklif/${quoteId}`);
     expect(await screen.findByRole("heading", { level: 1, name: "Yıllık Bakım Sözleşmesi" })).toBeInTheDocument();
-    expect(menu().map((l) => l.getAttribute("aria-current"))).toEqual([null, "page"]);
+    expect(menu().map((l) => l.getAttribute("aria-current"))).toEqual([null, "page", null]);
   });
 
   it("geri tuşu gelinen listeye, seçilmiş dönemiyle döner; odak her seferinde yeni içeriğe geçer", async () => {

@@ -39,6 +39,15 @@ func writeInvalid(w http.ResponseWriter, v app.ValidationError) {
 	_ = json.NewEncoder(w).Encode(out)
 }
 
+func writeSaved(w http.ResponseWriter, job app.Ref) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(struct {
+		problem.Body
+		Job *refJSON `json:"job"`
+	}{problem.Body{Type: "/problems/already-saved", Title: "Already saved", Status: http.StatusConflict}, refOf(&job)})
+}
+
 func badRequest(w http.ResponseWriter, detail string) {
 	problem.Write(w, http.StatusBadRequest, "invalid-input", "Invalid request", detail, 0)
 }

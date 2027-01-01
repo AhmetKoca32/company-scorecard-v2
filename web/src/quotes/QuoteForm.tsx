@@ -1,13 +1,10 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type FormEvent } from "react";
-import { loadCustomers, saveQuote, type Customer, type FieldErrors, type QuoteInput, type QuoteRef } from "../api/quotes";
+import { saveQuote, type FieldErrors, type QuoteInput, type QuoteRef } from "../api/quotes";
 import { newRetryKey } from "../api/request";
 import { parseAmount } from "../money";
-import { common } from "../shell/labels";
-import CustomerSection from "./CustomerSection";
+import CustomerPicker from "./CustomerPicker";
 import Field, { Failed, useFocusFirstInvalid } from "./Field";
-import { customerDiffers, limits, quoteError, texts } from "./labels";
-
-type Loading = { kind: "loading" } | { kind: "error"; requestId: string } | { kind: "ok" };
+import { limits, quoteError, texts } from "./labels";
 
 interface Props {
   /** Kurumun takviminden: bugün, hazır gelen tarih ve en geç tarih. */
@@ -27,12 +24,7 @@ export interface QuoteFormHandle {
 
 /** Yeni teklif. Kayıt başarısız olursa girilenler ve tekrar anahtarı kalır: yineleme ikinci teklif açmaz. */
 export default forwardRef<QuoteFormHandle, Props>(function QuoteForm({ dates, onSaved, onCancel, onExpired, onAnnounce }, ref) {
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [loading, setLoading] = useState<Loading>({ kind: "loading" });
-  const [attempt, setAttempt] = useState(0);
   const [adding, setAdding] = useState(false);
-  const [customerNote, setCustomerNote] = useState("");
-
   const [customer, setCustomer] = useState("");
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
@@ -48,10 +40,10 @@ export default forwardRef<QuoteFormHandle, Props>(function QuoteForm({ dates, on
   const sent = useRef(false);
   const form = useRef<HTMLFormElement>(null);
 
-  const callbacks = useRef({ onSaved, onExpired, onAnnounce });
+  const callbacks = useRef({ onSaved, onExpired });
   useEffect(() => {
-    callbacks.current = { onSaved, onExpired, onAnnounce };
-  }, [onSaved, onExpired, onAnnounce]);
+    callbacks.current = { onSaved, onExpired };
+  }, [onSaved, onExpired]);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -59,28 +51,6 @@ export default forwardRef<QuoteFormHandle, Props>(function QuoteForm({ dates, on
       mounted.current = false;
     };
   }, []);
-
-  useEffect(() => {
-    let live = true;
-    callbacks.current.onAnnounce(texts.customersLoading);
-    void loadCustomers().then((r) => {
-      if (!live) return;
-      if (r.kind === "expired") {
-        callbacks.current.onExpired();
-        return;
-      }
-      callbacks.current.onAnnounce("");
-      if (r.kind === "error") {
-        setLoading(r);
-        return;
-      }
-      setCustomers((now) => merge(r.customers, now)); // bu arada eklenen müşteri kaybolmasın
-      setLoading({ kind: "ok" });
-    });
-    return () => {
-      live = false;
-    };
-  }, [attempt]);
 
   useFocusFirstInvalid(form, refused);
 
@@ -120,25 +90,6 @@ export default forwardRef<QuoteFormHandle, Props>(function QuoteForm({ dates, on
     else callbacks.current.onSaved(r.saved, r.kind === "differs");
   }
 
-  function pick(c: Customer, differs: boolean) {
-    setCustomers((now) => merge(now, [c]));
-    setCustomer(c.id);
-    setErrors((now) => ({ ...now, customer_id: undefined }));
-    setCustomerNote(differs ? customerDiffers(c.title) : "");
-    onAnnounce(differs ? customerDiffers(c.title) : "");
-    closeSection();
-  }
-  function closeSection() {
-    setAdding(false);
-    if (customer) setErrors((now) => ({ ...now, customer_id: undefined })); // seçim yeniden görünür
-    setReturned((n) => n + 1);
-  }
-  // Bölüm kapanınca basılan düğme kalkar; odak müşteri seçimine döner.
-  const [returned, setReturned] = useState(0);
-  useEffect(() => {
-    if (returned > 0) document.getElementById("q-customer")?.focus();
-  }, [returned]);
-
   const message = (field: keyof QuoteInput) => {
     const code = errors[field];
     return code === undefined ? undefined : quoteError[field](code);
@@ -151,56 +102,16 @@ export default forwardRef<QuoteFormHandle, Props>(function QuoteForm({ dates, on
   return (
     <form className="sc-card q-form" ref={form} onSubmit={(e) => void submit(e)} noValidate>
       {failure && <Failed title={texts.saveError} requestId={failure} />}
-      {adding ? (
-        <CustomerSection error={message("customer_id")} onPicked={pick} onCancel={closeSection} onExpired={onExpired} />
-      ) : (
-        <>
-          <Field
-            id="q-customer"
-            label={texts.customer}
-            value={customer}
-            onChange={edit("customer_id", (id) => {
-              setCustomer(id);
-              setCustomerNote("");
-            })}
-            error={message("customer_id")}
-            options={
-              <>
-                <option value="">{loading.kind === "loading" ? texts.customersLoading : ""}</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title}
-                  </option>
-                ))}
-              </>
-            }
-          />
-          {customerNote && <p className="msg msg-notice">{customerNote}</p>}
-          {loading.kind === "error" && (
-            <>
-              <Failed title={texts.customersError} requestId={loading.requestId} />
-              <div>
-                <button
-                  type="button"
-                  className="sc-button"
-                  onClick={() => {
-                    setLoading({ kind: "loading" });
-                    setAttempt((n) => n + 1);
-                    document.getElementById("q-customer")?.focus();
-                  }}
-                >
-                  {common.retry}
-                </button>
-              </div>
-            </>
-          )}
-          <div>
-            <button type="button" className="sc-button" aria-disabled={saving} onClick={() => !inFlight.current && setAdding(true)}>
-              {texts.addCustomer}
-            </button>
-          </div>
-        </>
-      )}
+      <CustomerPicker
+        value={customer}
+        onPick={edit("customer_id", setCustomer)}
+        adding={adding}
+        onAdding={setAdding}
+        error={message("customer_id")}
+        saving={saving}
+        onExpired={onExpired}
+        onAnnounce={onAnnounce}
+      />
       <Field id="q-title" label={texts.title} value={title} onChange={edit("title", setTitle)} error={message("title")} />
       <div className="q-row">
         <Field
@@ -235,12 +146,6 @@ export default forwardRef<QuoteFormHandle, Props>(function QuoteForm({ dates, on
     </form>
   );
 });
-
-/** İki listeyi birleştirir (aynı kimlik bir kez) ve ada göre sıralar. */
-function merge(a: Customer[], b: Customer[]): Customer[] {
-  const known = new Set(a.map((c) => c.id));
-  return [...a, ...b.filter((c) => !known.has(c.id))].sort((x, y) => x.title.localeCompare(y.title, "tr"));
-}
 
 function check(v: { customer: string; title: string; kurus: number | null; validUntil: string }, dates: Props["dates"]): FieldErrors<QuoteInput> {
   const errors: FieldErrors<QuoteInput> = {};
