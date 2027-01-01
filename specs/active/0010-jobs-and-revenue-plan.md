@@ -4,7 +4,7 @@
 - Mode: lite
 - Plan: `specs/plans/0010-plan.md`
 - Self-critique: done
-- Revision: 1 (2026-12-28, ilk taslak; yedi netleştirme kararı ve on özeleştiri önerisi kabul edildi)
+- Revision: 1 (2026-12-28, ilk taslak; yedi netleştirme kararı ve on özeleştiri önerisi kabul edildi; 2027-01-01: SHIP'te iki metin insan onayıyla metin listesine eklendi, davranış değişmedi)
 - Sıra: teklif zincirinin üçüncü halkası. Önkoşul: 0007 yayında. Sonraki: tahsilat.
 
 ## Intent
@@ -67,11 +67,11 @@ Bilinçli olarak yapılmayanlar: tahsilat işaretleme, hedefler, giderler; karne
   - Ayrıntı: "‹ İşler ve Gelir", "İŞ-NNN · <müşteri>", "Sözleşme tutarı · KDV hariç", "Gelir planı", "Ay", "Planlanan", "Toplam"; "Bilgiler", "Durum", "Aktif", "İptal · <tarih>", "Kaynak teklif" / "TKF-YYYY-NNN · R<n>", "Kaynak" / "Doğrudan", "Dağıtım" / "Tek seferlik", "Eşit taksit · <n> ay", "Aylık tekrarlı · <n> ay", "Elle · <n> satır"; "Açan", "Açılış", "İptal gerekçesi", "İptal eden"; "Planı değiştir", "İşi iptal et".
   - Teklif ayrıntısı: "İş" / "İŞ-NNN" ya da "Henüz açılmadı"; "İş aç", "Kazanıldı’yı geri al"; "Kazanıldı geri alındı" / "<tarih> · <kişi>", "Geri alma gerekçesi".
   - Plan formu: "Gelir planı", "Yeni iş", "Planı değiştir", "Sözleşme tutarı: ₺<tam tutar>", tekliften "(R<n>, KDV hariç)", aylık tekrarlı teklifsiz işte "(<n> ay × ₺<aylık tutar>)"; "Dağıtım", "Tek seferlik", "Eşit taksit", "Aylık tekrarlı", "Elle"; "Ay", "Başlangıç ayı", "Bitiş ayı", "Taksit sayısı" / "2 ile 60 arasında; her ay bir taksit", "Aylık tutar (₺, KDV hariç)", "+ Ay ekle", "Sil", "Önizleme"; "İşi kaydet", "Planı kaydet".
-  - Uyarılar: "Taksit sayısı 2 ile 60 arasında olmalı.", "Bitiş ayı başlangıçtan 1 ile 59 ay sonra olmalı.", "Ay, <ilk ay> ile <son ay> arasında olmalı.", "Bu ay zaten var.", "Her aya en az ₺1 düşmeli; ay sayısını azaltın.", "Sözleşme tutarı 1 ile 999.999.999 arasında olmalı.", "Toplam ₺<toplam>; sözleşme tutarına ulaşmak için ₺<fark> eksik.", "Toplam ₺<toplam>; sözleşme tutarından ₺<fark> fazla.", "Gerekçe girin.".
+  - Uyarılar: "Taksit sayısı 2 ile 60 arasında olmalı.", "Bitiş ayı başlangıçtan 1 ile 59 ay sonra olmalı.", "Ay, <ilk ay> ile <son ay> arasında olmalı.", "Bu ay zaten var.", "Her aya en az ₺1 düşmeli; ay sayısını azaltın.", "Sözleşme tutarı 1 ile 999.999.999 arasında olmalı.", "Toplam ₺<toplam>; sözleşme tutarına ulaşmak için ₺<fark> eksik.", "Toplam ₺<toplam>; sözleşme tutarından ₺<fark> fazla.", "Gerekçe girin.", "En çok 60 satır girilebilir.".
   - Kazanıldı onayı: 0007'deki satırlar, ardından "Açılacak iş: <dağıtım> · <ilk ay> – <son ay>" ve "Teklif açık toplamdan ve karnedeki “Açık teklif hattı”ndan düşer. Yanlış kapatılan teklifi yalnız şirket sahibi, gerekçe yazarak geri alabilir.". Kaybedildi ve Vazgeçildi onayı 0007'deki gibi kalır.
   - Geri alma: "Kazanıldı’yı geri al", "TKF-YYYY-NNN yeniden “Gönderildi” olacak.", işi varsa "İŞ-NNN iptal edilecek; silinmez, numarası yeniden kullanılmaz.", "₺<tutar> açık toplama ve karnedeki “Açık teklif hattı”na geri döner.", "Kazanma oranı bu teklif hiç kazanılmamış gibi hesaplanır.", "Gerekçe", "Evet, geri al".
   - İptal: "İşi iptal et", "İŞ-NNN iptal edilecek.", "Silinmez, “İptal edilen” görünümünde kalır; numarası yeniden kullanılmaz.", "Planı toplamlardan ve aylık dağılımdan düşer. Bu işlem geri alınamaz.", "Evet, iptal et".
-  - Durum mesajları: "İşler yükleniyor…", "İşler yüklenemedi", "İş yükleniyor…", "İş yüklenemedi"; "İş bulunamadı" / "Bu iş yok ya da görme yetkiniz yok." / "İşler ve Gelir’e dön"; "TKF-YYYY-NNN “Kazanıldı” olarak kapandı. İŞ-NNN açıldı.", "İŞ-NNN açıldı.", "İŞ-NNN planı değişti.", "İŞ-NNN iptal edildi.", "TKF-YYYY-NNN yeniden “Gönderildi” oldu." ve işi varsa "İŞ-NNN iptal edildi."; "Bu iş siz bakarken değişti; son işleminiz kaydedilmedi. Güncel hali aşağıda."; "Bu işte tahsilat var; işlem yapılamaz.".
+  - Durum mesajları: "İşler yükleniyor…", "İşler yüklenemedi", "İş yükleniyor…", "İş yüklenemedi"; "İş bulunamadı" / "Bu iş yok ya da görme yetkiniz yok." / "İşler ve Gelir’e dön"; "TKF-YYYY-NNN “Kazanıldı” olarak kapandı. İŞ-NNN açıldı.", "İŞ-NNN açıldı.", "İŞ-NNN planı değişti.", "İŞ-NNN iptal edildi.", "TKF-YYYY-NNN yeniden “Gönderildi” oldu." ve işi varsa "İŞ-NNN iptal edildi."; "Bu iş siz bakarken değişti; son işleminiz kaydedilmedi. Güncel hali aşağıda."; "Bu işte tahsilat var; işlem yapılamaz."; "Bu iş ilk denemede kaydedilmiş: İŞ-NNN. Son değişiklikleriniz kaydedilmedi.".
 - Design reference: [Şirket Karnesi: Ekranlar](https://claude.ai/artifact/Neh65AnmBz1G9kkww58uf2), sabit sürüm `1798487716-c182`. Geçerli ekranlar: "İşler ve Gelir", "Gelir planı, teklifsiz iş ve geri alma" bölümleri ve "Sonuçlandırma onayı" ekranı. Menü bütün ekranlarda bu bölümlerdeki gibidir. Maketteki veriler örnektir; metinde spec esastır.
 - Accessibility: 0007'deki kurallar yeni ekranlarda da geçerlidir. Ek olarak önizleme ve toplam farkı ekran okuyucuya duyurulur; satır silinince odak kaybolmaz; aylık grafik değerleri metin olarak da okunur.
 
@@ -123,8 +123,8 @@ Bilinçli olarak yapılmayanlar: tahsilat işaretleme, hedefler, giderler; karne
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 1 (ilk taslak onaylandı; plan 1 denetim turu gördü) |
+| Fix rounds | 3 (4 inceleme, 2 VERIFY turu) |
+| Review findings: real / noise / deferred | 3 / 1 / 6 (VERIFY: 6 / 1 / 2) |
+| Regressions introduced | 1 (telefonda aylık grafiğin büyük tutarları üst üste biniyor; M-2 düzeltmesinden, L-4, B-39) |
+| Bugs escaped to production | 0 (ship anında; yayında değil) |
