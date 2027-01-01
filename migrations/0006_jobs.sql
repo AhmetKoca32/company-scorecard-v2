@@ -143,7 +143,8 @@ create trigger jobs_guard_change before update on jobs
   for each row execute function jobs_guard_change();
 
 -- At the end of the transaction, not before: the lines of a plan come one by one. A contract this session
--- cannot see compares as missing, and is refused.
+-- cannot see compares as missing, and is refused. Only the plan of the new row is added up, so a line may
+-- not leave its plan.
 create function revenue_plan_adds_up() returns trigger language plpgsql as $$
 declare
   org uuid := coalesce(new.organization_id, old.organization_id);
@@ -152,6 +153,9 @@ declare
   contract bigint;
   planned bigint;
 begin
+  if tg_op = 'UPDATE' and (new.organization_id, new.job_id, new.plan_no) is distinct from (old.organization_id, old.job_id, old.plan_no) then
+    raise exception 'a revenue line stays in its plan' using errcode = 'check_violation';
+  end if;
   select j.amount_kurus into contract from jobs j where j.organization_id = org and j.id = job;
   select sum(l.amount_kurus) into planned from revenue_lines l where l.organization_id = org and l.job_id = job and l.plan_no = plan;
   if contract is null or planned is null or planned <> contract then
@@ -164,6 +168,15 @@ create constraint trigger job_plans_add_up after insert on job_plans
   deferrable initially deferred for each row execute function revenue_plan_adds_up();
 create constraint trigger revenue_lines_add_up after insert or update or delete on revenue_lines
   deferrable initially deferred for each row execute function revenue_plan_adds_up();
+
+-- A truncate fires no row trigger: the sum would go unchecked.
+create function revenue_lines_no_truncate() returns trigger language plpgsql as $$
+begin
+  raise exception 'revenue_lines cannot be truncated';
+end;
+$$;
+create trigger revenue_lines_no_truncate before truncate on revenue_lines
+  for each statement execute function revenue_lines_no_truncate();
 
 create function jobs_append_only() returns trigger language plpgsql as $$
 begin

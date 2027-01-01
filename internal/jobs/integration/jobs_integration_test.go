@@ -783,6 +783,24 @@ func TestIntegrationPlanMustAddUp(t *testing.T) {
 			t.Errorf("the owner, %s: %v", stmt, err)
 		}
 	}
+	// a line moved to another plan would leave its old plan short, with the new one adding up
+	if err := insert(5_000, 5_000); err != nil {
+		t.Fatal(err)
+	}
+	err := tenant.WithTx(t.Context(), s.admin, u.org, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(t.Context(), `update revenue_lines set amount_kurus = 100 where line_no = 2 and job_id = (select id from jobs where seq = 2)`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(t.Context(), `update revenue_lines set job_id = (select id from jobs where seq = 2), line_no = 3, amount_kurus = 4900
+			where line_no = 2 and job_id = (select id from jobs where seq = 1)`)
+		return err
+	})
+	if sqlState(err) != "23514" || !strings.Contains(err.Error(), "stays in its plan") {
+		t.Errorf("the owner, a moved line: %v", err)
+	}
+	if _, err := s.admin.Exec(t.Context(), `truncate revenue_lines`); err == nil || !strings.Contains(err.Error(), "revenue_lines cannot be truncated") {
+		t.Errorf("the owner, truncate: %v", err)
+	}
 	for _, stmt := range []string{`update revenue_lines set status = 'collected', collected_on = now()`, `delete from revenue_lines`, `update jobs set amount_kurus = 100`, `delete from jobs`, `update job_plans set template = 'single'`, `delete from job_changes`,
 		`insert into revenue_lines (organization_id, job_id, plan_no, line_no, month, amount_kurus, status) select organization_id, job_id, 1, 9, month, 100, 'pending' from revenue_lines`} {
 		err := tenant.WithTx(t.Context(), s.runtime, u.org, func(tx pgx.Tx) error { _, err := tx.Exec(t.Context(), stmt); return err })
