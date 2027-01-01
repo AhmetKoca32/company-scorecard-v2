@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setSession } from "../auth/session";
 import { jobId, jobList } from "./fixtures";
@@ -304,6 +304,14 @@ describe("elle dağıtım", () => {
     act(() => button("+ Ay ekle").click());
     act(() => button("İşi kaydet").click());
     expect(screen.getByText("En çok 60 satır girilebilir.")).toBeVisible();
+    expect(month(61)).toHaveFocus();
+    expect(month(61)).toBeInvalid();
+    expect(month(61)).toHaveAccessibleDescription("En çok 60 satır girilebilir.");
+    expect(lineAmount(1)).toBeValid(); // toplam tutuyor ya da tutmuyor: odağı fazla satır alır
+    fireEvent.change(lineAmount(61), { target: { value: "5" } });
+    act(() => button("İşi kaydet").click());
+    expect(month(61)).toHaveFocus();
+    expect(month(61)).toHaveAccessibleDescription("En çok 60 satır girilebilir.");
     expect(sent).toEqual([]);
     act(() => screen.getAllByRole("button", { name: "Sil" }).at(-1)?.click());
     act(() => button("İşi kaydet").click());

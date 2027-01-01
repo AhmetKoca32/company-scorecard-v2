@@ -58,6 +58,8 @@ export default function PlanFields({ draft, onChange, amount, range, errors, onA
   const result = spread(inputOf(draft), amount, range);
   const total = manualTotal(lines);
   const off = template === "manual" && amount !== null && total !== null && total !== amount ? totalOff(total, amount) : "";
+  const tooMany = errors["plan.lines"] === "too_many";
+  const refusedTotal = off !== "" && errors["plan.lines"] !== undefined && !tooMany;
 
   const says = result.lines ? previewSays(result.lines, amount ?? 0) : off;
   const said = useRef("");
@@ -131,7 +133,12 @@ export default function PlanFields({ draft, onChange, amount, range, errors, onA
                   label={texts.month}
                   value={l.month}
                   range={all}
-                  error={planError(errors, `${at}.month`, (months[i] ?? 0) <= first ? range : { from: first, to: first + maxMonths - 1 })}
+                  // Satır sınırı aşıldıysa uyarı ilk fazla satırdadır: odak oraya gider, ekran okuyucu söyler.
+                  error={
+                    tooMany && i === maxMonths
+                      ? tooManyLines
+                      : planError(errors, `${at}.month`, (months[i] ?? 0) <= first ? range : { from: first, to: first + maxMonths - 1 })
+                  }
                   // Ay değişince ötekilerin "zaten var" uyarısı da eskir.
                   onChange={(month) => edit(i, { month }, (f) => f.endsWith(".month"))}
                 />
@@ -139,7 +146,7 @@ export default function PlanFields({ draft, onChange, amount, range, errors, onA
                   id={`p-amount-${l.id}`}
                   value={l.amount}
                   error={errors[`${at}.amount_kurus`] === undefined ? undefined : amountError}
-                  off={off !== "" && errors["plan.lines"] !== undefined}
+                  off={refusedTotal}
                   onChange={(v) => edit(i, { amount: v }, (f) => f === `${at}.amount_kurus`)}
                 />
                 {lines.length > 1 && (
@@ -191,9 +198,8 @@ export default function PlanFields({ draft, onChange, amount, range, errors, onA
         </div>
       )}
       {contract}
-      {errors["plan.lines"] === "too_many" && <p className="msg msg-error">{tooManyLines}</p>}
       {off && (
-        <p id="p-total" className={`msg ${errors["plan.lines"] ? "msg-error" : "msg-notice"}`}>
+        <p id="p-total" className={`msg ${refusedTotal ? "msg-error" : "msg-notice"}`}>
           {off}
         </p>
       )}
