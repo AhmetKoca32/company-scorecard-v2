@@ -118,8 +118,11 @@ create table job_counters (
   last_seq integer not null check (last_seq >= 1)
 );
 
--- Whoever updates, the owner included.
-create function jobs_guard_change() returns trigger language plpgsql as $$
+-- Whoever updates, the owner included. The search path is fixed in the functions that read tables: without it
+-- a temporary table of the session would stand in for the real one.
+create function jobs_guard_change() returns trigger language plpgsql
+  set search_path = public, pg_temp
+as $$
 begin
   if old.status = 'cancelled' then
     raise exception 'a cancelled job cannot change';
@@ -145,7 +148,9 @@ create trigger jobs_guard_change before update on jobs
 -- At the end of the transaction, not before: the lines of a plan come one by one. A contract this session
 -- cannot see compares as missing, and is refused. Only the plan of the new row is added up, so a line may
 -- not leave its plan.
-create function revenue_plan_adds_up() returns trigger language plpgsql as $$
+create function revenue_plan_adds_up() returns trigger language plpgsql
+  set search_path = public, pg_temp
+as $$
 declare
   org uuid := coalesce(new.organization_id, old.organization_id);
   job uuid := coalesce(new.job_id, old.job_id);

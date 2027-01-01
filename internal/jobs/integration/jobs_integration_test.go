@@ -801,6 +801,18 @@ func TestIntegrationPlanMustAddUp(t *testing.T) {
 	if _, err := s.admin.Exec(t.Context(), `truncate revenue_lines`); err == nil || !strings.Contains(err.Error(), "revenue_lines cannot be truncated") {
 		t.Errorf("the owner, truncate: %v", err)
 	}
+	// a temporary table of the same name does not stand in for the real one
+	err = tenant.WithTx(t.Context(), s.runtime, u.org, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(t.Context(), `create temp table revenue_lines on commit drop as select * from public.revenue_lines`); err != nil {
+			t.Fatal(err)
+		}
+		_, err := tx.Exec(t.Context(), `insert into public.revenue_lines (organization_id, job_id, plan_no, line_no, month, amount_kurus)
+			select organization_id, id, 1, 9, '2027-01-01', 100 from public.jobs where seq = 1`)
+		return err
+	})
+	if sqlState(err) != "23514" || !strings.Contains(err.Error(), "add up to the contract amount") {
+		t.Errorf("the runtime role behind a temporary table: %v", err)
+	}
 	for _, stmt := range []string{`update revenue_lines set status = 'collected', collected_on = now()`, `delete from revenue_lines`, `update jobs set amount_kurus = 100`, `delete from jobs`, `update job_plans set template = 'single'`, `delete from job_changes`,
 		`insert into revenue_lines (organization_id, job_id, plan_no, line_no, month, amount_kurus, status) select organization_id, job_id, 1, 9, month, 100, 'pending' from revenue_lines`} {
 		err := tenant.WithTx(t.Context(), s.runtime, u.org, func(tx pgx.Tx) error { _, err := tx.Exec(t.Context(), stmt); return err })
@@ -913,6 +925,17 @@ func TestIntegrationCollectedJobIsFrozen(t *testing.T) {
 		if _, err := s.admin.Exec(t.Context(), stmt); err == nil || !strings.Contains(err.Error(), "a job with a collected line cannot change") {
 			t.Errorf("%s: %v", stmt, err)
 		}
+	}
+	// nor does an empty temporary table hide the collected line
+	err := tenant.WithTx(t.Context(), s.runtime, u.org, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(t.Context(), `create temp table revenue_lines (like public.revenue_lines) on commit drop`); err != nil {
+			t.Fatal(err)
+		}
+		_, err := tx.Exec(t.Context(), `update public.jobs set status = 'cancelled', version = 1 where id = $1`, direct)
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "a job with a collected line cannot change") {
+		t.Errorf("the runtime role behind a temporary table: %v", err)
 	}
 	s.unchanged(t, before, "a command on a job with a collected line")
 }

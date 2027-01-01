@@ -87,6 +87,7 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 - `tenant.Atomically` içinde havuzdan ikinci bağlantı almak: tek kullanıcıda çalışır, havuz dolunca kilitlenir — içeride yalnız `WithTx` kullanan yollar çağrılır, tek bağlantılı havuzla sınanır — 0010
 - Ertelenmiş kısıt hatası `insert`'te değil `commit`'te gelir: tablo testi işlemi bitirmezse reddi görmez — 0010
 - Teklifin sonucunu "`won` satırı var mı" diye okumak, geri alınan kazancı da sayar — sonuç `ch.version = q.version` olan satırdır — 0010
+- Tablo okuyan tetikleyici fonksiyonunda şemasız tablo adı: çalışma rolü aynı adla geçici tablo kurarsa denetim onu okur — fonksiyon `set search_path = public, pg_temp` ile tanımlanır, test geçici tabloyla dener — 0010
 
 ## Enforced by tooling
 `gofmt`, `go vet`, `golangci-lint`, `go build`, `govulncheck` (Go); `tsc --noEmit` (strict), ESLint, `npm audit` (web);
