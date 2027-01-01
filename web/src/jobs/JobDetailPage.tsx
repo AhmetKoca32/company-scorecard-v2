@@ -169,6 +169,7 @@ export default function JobDetailPage({ id, onSignOut, onExpired }: Props) {
           title={texts.replan}
           initial={draftOf(job.plan)}
           amount={job.amount_kurus}
+          rev={job.quote?.rev}
           range={firstMonths(job.today, job.plan.lines[0]?.month)}
           submit={texts.savePlan}
           cancel={quoteTexts.cancel}

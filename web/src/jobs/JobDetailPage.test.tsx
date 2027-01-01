@@ -208,6 +208,15 @@ describe("plan değiştirme", () => {
     ]);
   });
 
+  it.each<[string, JobDetail, string]>([
+    ["tekliften açılan iş", jobDetail(), "Sözleşme tutarı: ₺340.000 (R1, KDV hariç)"],
+    ["teklifsiz iş", directJob(), "Sözleşme tutarı: ₺340.000"],
+  ])("%s: formda sözleşme tutarı yazar", async (_, job, want) => {
+    const { user } = await show(job);
+    await user.click(button("Planı değiştir"));
+    expect(screen.getByText(/^Sözleşme tutarı:/)).toHaveTextContent(new RegExp(`^${want.replace(/[().]/g, "\\$&")}$`));
+  });
+
   it("ilk ayı 12 aydan eski plan ay değiştirilmeden kaydedilir", async () => {
     const old = jobDetail({ plan: { template: "single", lines: [{ month: "2025-03", amount_kurus: 34_000_000 }] } });
     const { user, sent } = await show(old, done);

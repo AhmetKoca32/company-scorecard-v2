@@ -17,8 +17,8 @@ interface Props {
   /** Form açılırken yazılı olanlar. */
   initial: PlanDraft;
   amount: number;
-  /** Tekliften açılan işte tutarın sürümü; verilirse sözleşme tutarı satırı yazılır. */
-  rev?: number;
+  /** Tekliften açılan işte tutarın sürümü. */
+  rev?: number | undefined;
   range: Range;
   submit: string;
   cancel: string;
@@ -65,11 +65,10 @@ export default function PlanForm({ title, initial, amount, rev, range, submit, c
     <form className="sc-card q-form" ref={form} onSubmit={(e) => void save(e)} noValidate>
       <StepTitle>{title}</StepTitle>
       {failure && <Failed title={quoteTexts.changeError} requestId={failure} />}
-      {rev !== undefined && (
-        <p>
-          {texts.contract}: <b>{fullAmount(amount)}</b> (R{rev}, KDV hariç)
-        </p>
-      )}
+      <p>
+        {texts.contract}: <b>{fullAmount(amount)}</b>
+        {rev !== undefined && ` (R${rev}, KDV hariç)`}
+      </p>
       <PlanFields
         draft={draft}
         onChange={(next, stale) => {
