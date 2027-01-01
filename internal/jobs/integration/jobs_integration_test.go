@@ -844,6 +844,10 @@ func TestIntegrationReplan(t *testing.T) {
 	if j.lines() != "2027-03:34 2027-04:33 2027-05:33" || j.Amount != 10_000 || j.Version != 1 || j.Plan.Template != "installments" || stored() != first {
 		t.Errorf("%+v", j)
 	}
+	// the list reads the plan in force too, its months differ from the first one
+	if l := s.jobs(t, u, "active"); l.Total != 10_000 || l.Jobs[0].First != "2027-03" || l.Jobs[0].Last != "2027-05" || l.Jobs[0].Lines != 3 || !strings.HasPrefix(l.months(), "2027-01:0 2027-02:0 2027-03:34 2027-04:33 2027-05:33 ") {
+		t.Errorf("%+v", l)
+	}
 	if n := s.count(t, `select count(*) from revenue_lines`); n != 7 {
 		t.Errorf("%d lines stored", n)
 	}
@@ -949,6 +953,7 @@ func TestIntegrationSplitLineFits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = tx.Rollback(context.Background()) }() // a failed step must not leave the pool waiting for it
 	for _, stmt := range []string{`update revenue_lines set amount_kurus = 2000, status = 'collected', collected_on = '2027-01-05' where line_no = 1`,
 		`insert into revenue_lines select organization_id, job_id, plan_no, 3, month, 3000 from revenue_lines where line_no = 1`} {
 		if _, err := tx.Exec(t.Context(), stmt); err != nil {
