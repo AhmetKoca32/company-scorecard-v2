@@ -79,6 +79,9 @@ Weakening asserts, deleting, or skipping tests to reach green is forbidden. A re
 - a second exception, for spec 0007 only (human decision, 2026-12-27): the role matrix got the column of the new operation
   `change_quote`, and the quote statuses got the values of that spec's transition table, without a mini-spec. No role cell
   that was refused before is opened, and an unknown status is still refused. The next addition needs its own mini-spec;
+- a third exception, for spec 0010 only (AhmetKoca32, 2026-12-28): the role matrix got `undo_win` and the operations on jobs, and the
+  quote transitions got `won → sent` alone, without a mini-spec (ADR 0010). No cell that was refused before is opened. The menu got
+  "İşler ve Gelir" (not for the viewer) and the events of a win got `job_opened`, by the plan's approval;
 - removing or loosening an expectation stays forbidden, and reordering an exact list changes
   behavior — it needs the criterion that orders it.
 

@@ -1,8 +1,9 @@
-/** Bütün ekranlarda ortak metinler (spec 0004 ve 0005, "Metinler (birebir)"). */
+/** Bütün ekranlarda ortak metinler (spec 0004, 0005 ve 0010, "Metinler (birebir)"). */
 export const common = {
   menu: "Ana menü",
   scorecard: "Karne",
   quotes: "Teklif Hattı",
+  jobs: "İşler ve Gelir",
   signOut: "Çıkış",
   errorBody: "Bir sorun oluştu. Lütfen tekrar deneyin. Sorun sürerse destek koduyla bize ulaşın.",
   supportCode: "Destek kodu:",

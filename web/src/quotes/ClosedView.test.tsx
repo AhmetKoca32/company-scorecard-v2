@@ -169,6 +169,7 @@ describe("Sonuçlanan görünümünün durumları", () => {
     const order = [
       link("Karne"),
       link("Teklif Hattı"),
+      link("İşler ve Gelir"),
       screen.getByRole("button", { name: "Çıkış" }),
       period(),
       link("Açık"),

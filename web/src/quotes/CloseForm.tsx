@@ -1,31 +1,45 @@
 import { useRef, useState, type FormEvent } from "react";
+import type { Errors, PlanInput, PlanLine } from "../api/jobs";
 import { lossReasons, outcomes, type CloseInput, type LossReason, type Outcome, type QuoteDetail } from "../api/quoteLifecycle";
 import type { FieldErrors } from "../api/quotes";
+import { texts as jobTexts, willOpenJob } from "../jobs/labels";
+import { firstMonths, newDraft, type PlanDraft } from "../jobs/plan";
+import PlanForm, { type Refusal } from "../jobs/PlanForm";
 import { fullAmount } from "../money";
 import Field, { Failed, StepTitle, useFocusFirstInvalid } from "./Field";
 import { closeError, limits, notSentYet, reasons, statuses, texts, willClose } from "./labels";
-import type { Refusal } from "./RevisionForm";
 
 interface Props {
   quote: QuoteDetail;
   busy: boolean;
   onSave: (input: CloseInput) => Promise<Refusal>;
+  /** Kazanıldı: teklif ve işi birlikte kaydedilir. */
+  onWin: (input: { note: string; plan: PlanInput }) => Promise<Refusal>;
   onCancel: () => void;
+  onAnnounce: (text: string) => void;
 }
 
-/** Sonuç, neden ve not; ardından onay. Yazılanlar onaydan dönünce ve kayıt başarısız olunca kalır. */
-export default function CloseForm({ quote, busy, onSave, onCancel }: Props) {
+type CloseErrors = FieldErrors<CloseInput>;
+/** Onayı beklenen kayıt; kazanmada planın satırları da gösterilir. */
+type Ready = CloseInput | { outcome: "won"; note: string; plan: PlanInput; lines: PlanLine[] };
+type Step = "outcome" | "plan" | { confirming: Ready };
+
+/** Sonuç, neden ve not; kazanmada gelir planı; ardından onay. Yazılanlar onaydan dönünce ve kayıt başarısız olunca kalır. */
+export default function CloseForm({ quote, busy, onSave, onWin, onCancel, onAnnounce }: Props) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [reason, setReason] = useState<LossReason | "">("");
   const [note, setNote] = useState("");
-  const [confirming, setConfirming] = useState<CloseInput | null>(null);
-  const [errors, setErrors] = useState<FieldErrors<CloseInput>>({});
+  const [draft, setDraft] = useState(() => newDraft(quote.today));
+  const [step, setStep] = useState<Step>("outcome");
+  const [errors, setErrors] = useState<CloseErrors>({});
+  /** Sunucunun planda reddettiği alanlar. */
+  const [planErrors, setPlanErrors] = useState<Errors>({});
   const [refused, setRefused] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
   useFocusFirstInvalid(form, refused);
 
-  function refuse(found: FieldErrors<CloseInput>) {
+  function refuse(found: CloseErrors) {
     setErrors(found);
     setRefused((n) => n + 1);
   }
@@ -40,21 +54,57 @@ export default function CloseForm({ quote, busy, onSave, onCancel }: Props) {
     setErrors({});
     setFailure(null);
     // Sonuç sonradan değiştiyse seçilmiş neden gönderilmez.
-    setConfirming({ outcome, note, ...(outcome === "lost" && reason ? { reason } : {}) });
+    if (outcome === "won") toPlan(draft, {});
+    else setStep({ confirming: { outcome, note, ...(outcome === "lost" && reason ? { reason } : {}) } });
+  }
+  function toPlan(written: PlanDraft, refused: Errors) {
+    setDraft(written);
+    setPlanErrors(refused);
+    setFailure(null);
+    setStep("plan");
   }
 
-  async function save(input: CloseInput) {
+  async function save(input: Ready) {
     if (busy) return;
     setFailure(null);
-    const refusal = await onSave(input);
+    const refusal = await (input.outcome === "won" ? onWin({ note: input.note, plan: input.plan }) : onSave(input));
     if (!refusal) return;
-    if ("errors" in refusal) {
-      setConfirming(null);
+    if ("requestId" in refusal) setFailure(refusal.requestId);
+    else if (Object.keys(refusal.errors).every((f) => f.startsWith("plan"))) toPlan(draft, refusal.errors);
+    else {
+      setStep("outcome");
       refuse(refusal.errors);
-    } else setFailure(refusal.requestId);
+    }
   }
 
-  if (confirming) {
+  if (step === "plan") {
+    return (
+      <PlanForm
+        title={jobTexts.plan}
+        initial={draft}
+        amount={quote.amount_kurus}
+        rev={quote.rev}
+        range={firstMonths(quote.today)}
+        submit={texts.proceed}
+        cancel={texts.goBack}
+        busy={busy}
+        refusal={planErrors}
+        onSubmit={(plan, lines, written) => {
+          setDraft(written);
+          setStep({ confirming: { outcome: "won", note, plan, lines } });
+          return Promise.resolve(null);
+        }}
+        onCancel={(written) => {
+          setDraft(written);
+          setStep("outcome");
+        }}
+        onAnnounce={onAnnounce}
+      />
+    );
+  }
+
+  if (step !== "outcome") {
+    const { confirming } = step;
     return (
       <div className="sc-card q-form">
         <StepTitle key="confirm">{texts.confirm}</StepTitle>
@@ -64,26 +114,27 @@ export default function CloseForm({ quote, busy, onSave, onCancel }: Props) {
           <p>
             Tutar: <b>{fullAmount(quote.amount_kurus)}</b> (R{quote.rev}, KDV hariç)
           </p>
-          {confirming.reason && (
+          {"reason" in confirming && confirming.reason && (
             <p>
               {texts.lossReason}: {reasons[confirming.reason]}
             </p>
           )}
+          {confirming.outcome === "won" && <p>{willOpenJob(confirming.plan.template, confirming.lines)}</p>}
         </div>
-        <p className="msg msg-notice">{texts.irreversible}</p>
+        <p className="msg msg-notice">{confirming.outcome === "won" ? texts.winEffect : texts.irreversible}</p>
         <div className="q-actions q-end">
           <button
             type="button"
             className="sc-button sc-primary"
             aria-disabled={busy}
             onClick={(e) => {
-              // "Devam et"e çift tıklamanın ikincisi bu düğmeye düşer; geri alınamayan işlem onunla başlamaz.
+              // "Devam et"e çift tıklamanın ikincisi bu düğmeye düşer; kayıt onunla başlamaz.
               if (e.detail < 2) void save(confirming);
             }}
           >
             {texts.confirmClose}
           </button>
-          <button type="button" className="sc-button" aria-disabled={busy} onClick={() => !busy && setConfirming(null)}>
+          <button type="button" className="sc-button" aria-disabled={busy} onClick={() => !busy && (confirming.outcome === "won" ? toPlan(draft, {}) : setStep("outcome"))}>
             {texts.goBack}
           </button>
         </div>
@@ -184,8 +235,8 @@ export default function CloseForm({ quote, busy, onSave, onCancel }: Props) {
   );
 }
 
-function check(outcome: Outcome | null, reason: LossReason | "", note: string): FieldErrors<CloseInput> {
-  const errors: FieldErrors<CloseInput> = {};
+function check(outcome: Outcome | null, reason: LossReason | "", note: string): CloseErrors {
+  const errors: CloseErrors = {};
   if (!outcome) errors.outcome = "required";
   if (outcome === "lost" && !reason) errors.reason = "required";
   const length = [...note.trim()].length;

@@ -16,6 +16,7 @@ const (
 	EventQuoteSent       = "quote_sent"
 	EventQuoteRevised    = "quote_revised"
 	EventQuoteClosed     = "quote_closed"
+	EventQuoteWinUndone  = "quote_win_undone"
 )
 
 // Attempts implements app.Attempts on the event log.

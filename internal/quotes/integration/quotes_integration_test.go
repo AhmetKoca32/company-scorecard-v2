@@ -26,6 +26,9 @@ import (
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/domain"
 	idhttp "github.com/AhmetKoca32/company-scorecard-v2/internal/identity/http"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/infra"
+	japp "github.com/AhmetKoca32/company-scorecard-v2/internal/jobs/app"
+	jhttp "github.com/AhmetKoca32/company-scorecard-v2/internal/jobs/http"
+	jinfra "github.com/AhmetKoca32/company-scorecard-v2/internal/jobs/infra"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/clock"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/db"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/eventlog"
@@ -111,7 +114,8 @@ func start(t *testing.T) *stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	quotes, err := qapp.NewService(qapp.Deps{Store: qinfra.NewPostgres(pool), Actors: qinfra.NewActors(identity), TitleKeys: qinfra.TitleKeys{},
+	jobStore := jinfra.NewPostgres(pool)
+	quotes, err := qapp.NewService(qapp.Deps{Store: qinfra.NewPostgres(pool), Actors: qinfra.NewActors(identity), Jobs: qinfra.NewJobs(japp.NewQuoteJobs(jobStore)), TitleKeys: qinfra.TitleKeys{},
 		Attempts: qinfra.NewAttempts(eventlog.NewWriter(pool.Pool), s.clock), Clock: s.clock, IDs: infra.IDs{}, Log: log})
 	if err != nil {
 		t.Fatal(err)
@@ -126,6 +130,21 @@ func start(t *testing.T) *stack {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// a quote is won through the jobs module, which opens a job with it
+	jobs, err := japp.NewService(japp.Deps{Store: jobStore, Transactions: jobStore, Quotes: jinfra.NewQuotes(quotes), Actors: jinfra.NewActors(identity),
+		Attempts: jinfra.NewAttempts(eventlog.NewWriter(pool.Pool), s.clock), Clock: s.clock, IDs: infra.IDs{}, Log: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobsHTTP, err := jhttp.New(jhttp.Options{Service: jobs, Auth: auth, Log: log, Writes: ratelimit.New(clock.Real{}, 10_000, time.Minute, 100),
+		Details: ratelimit.New(clock.Real{}, 10_000, time.Minute, 100),
+		Actor: func(ctx context.Context) (japp.Actor, bool) {
+			v, ok := idhttp.SessionFrom(ctx)
+			return japp.Actor{UserID: v.UserID, OrganizationID: v.OrganizationID}, ok
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	scorecard, err := schttp.New(schttp.Options{Auth: auth, Log: log,
 		Service: scapp.NewService(scinfra.NewHeaders(identity), scinfra.NewPipeline(quotes), s.clock, log),
 		Viewer: func(ctx context.Context) (scapp.Viewer, bool) {
@@ -135,7 +154,7 @@ func start(t *testing.T) *stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(server.New(pool, quotesHTTP.Routes, scorecard.Routes))
+	srv := httptest.NewServer(server.New(pool, quotesHTTP.Routes, jobsHTTP.Routes, scorecard.Routes))
 	t.Cleanup(srv.Close)
 	s.url, s.seed = srv.URL, infra.NewPostgres(admin, infra.IDs{}, dg)
 	return s

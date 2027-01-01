@@ -36,6 +36,7 @@ type detail struct {
 	}
 	Actions struct {
 		Send, Revise bool
+		UndoWin      bool `json:"undo_win"`
 		Outcomes     []string
 	}
 }
@@ -101,10 +102,18 @@ func (l closedList) numbers() string {
 // What the bodies of the three changes hold besides the version.
 const (
 	revise450 = `"amount_kurus":45000000,"valid_until":"2027-02-28","note":"kapsam büyüdü"`
-	won       = `"outcome":"won"`
+	won       = `"plan":{"template":"single","start":"2027-01"}` // a win opens a job
 	lostPrice = `"outcome":"lost","reason":"price"`
 	abandoned = `"outcome":"abandoned"`
 )
+
+// pathOf is where a conclusion is sent.
+func pathOf(fields string) string {
+	if strings.HasPrefix(fields, won) {
+		return "win"
+	}
+	return "close"
+}
 
 func body(version int, fields string) string {
 	if fields != "" {
@@ -113,7 +122,8 @@ func body(version int, fields string) string {
 	return fmt.Sprintf(`{"version":%d%s}`, version, fields)
 }
 
-// change makes a change on the present version and expects it to be stored.
+// change makes a change on the present version and expects it to be stored. The answer of a win names the
+// quote and its job, so what it did to the quote is read from the detail and the stored change.
 func (s *stack) change(t *testing.T, u user, id, what, fields string) changed {
 	t.Helper()
 	a := s.send(t, u, http.MethodPost, quotesPath+"/"+id+"/"+what, s.newKey(), body(s.detail(t, u, id).Version, fields))
@@ -121,7 +131,15 @@ func (s *stack) change(t *testing.T, u user, id, what, fields string) changed {
 		t.Fatalf("%s: %d %s", what, a.code, a.body)
 	}
 	var c changed
-	a.json(t, &c)
+	if what != "win" {
+		a.json(t, &c)
+		return c
+	}
+	c.Quote = s.detail(t, u, id)
+	if err := s.admin.QueryRow(t.Context(), `select operation, rev from quote_changes where quote_id = $1 and version = $2`, id, c.Quote.Version).
+		Scan(&c.Change.Operation, &c.Change.Rev); err != nil {
+		t.Fatal(err)
+	}
 	return c
 }
 
@@ -143,7 +161,7 @@ func (s *stack) into(t *testing.T, u user, id, status string) {
 	t.Helper()
 	steps := map[string][][2]string{
 		"draft": {}, "sent": {{"send", ""}}, "revising": {{"send", ""}, {"revisions", revise450}},
-		"won": {{"send", ""}, {"close", won}}, "lost": {{"send", ""}, {"close", lostPrice}}, "abandoned": {{"close", abandoned}},
+		"won": {{"send", ""}, {"win", won}}, "lost": {{"send", ""}, {"close", lostPrice}}, "abandoned": {{"close", abandoned}},
 	}[status]
 	for _, c := range steps {
 		s.change(t, u, id, c[0], c[1])
@@ -155,7 +173,7 @@ func (s *stack) into(t *testing.T, u user, id, status string) {
 
 var (
 	states     = []string{"draft", "sent", "revising", "won", "lost", "abandoned"}
-	operations = []struct{ name, path, fields string }{{"send", "send", ""}, {"revise", "revisions", revise450}, {"won", "close", won}, {"lost", "close", lostPrice}, {"abandoned", "close", abandoned}}
+	operations = []struct{ name, path, fields string }{{"send", "send", ""}, {"revise", "revisions", revise450}, {"won", "win", won}, {"lost", "close", lostPrice}, {"abandoned", "close", abandoned}}
 	// transitions is the table of the spec; what is missing is refused.
 	transitions = map[string]string{
 		"draft send": "sent", "draft revise": "draft", "draft abandoned": "abandoned",
@@ -202,7 +220,7 @@ func TestIntegrationQuoteTransitions(t *testing.T) {
 	if d := s.change(t, u, id, "send", "").Quote; d.Status != "sent" || d.DaysLeft == nil || *d.DaysLeft >= 0 {
 		t.Errorf("an expired draft: %+v", d)
 	}
-	if d := s.change(t, u, id, "close", won).Quote; d.Status != "won" {
+	if d := s.change(t, u, id, "win", won).Quote; d.Status != "won" {
 		t.Errorf("an expired sent quote: %+v", d)
 	}
 }
@@ -238,7 +256,16 @@ func TestIntegrationRefusedTransitionsChangeNothing(t *testing.T) {
 		if everything(id) != before {
 			t.Errorf("%s: a refused operation changed something", from)
 		}
-		if slices.Contains([]string{"won", "lost", "abandoned"}, from) {
+		if from == "won" { // only the undoing of the win gets through, and it takes one step
+			for _, set := range []string{"status = 'lost', version = version + 1", "status = 'won', version = version + 1", "status = 'sent', version = version + 1, title = 'x'"} {
+				if _, err := s.admin.Exec(t.Context(), `update quotes set `+set+` where id = $1`, id); err == nil {
+					t.Errorf("won: the owner may %s", set)
+				}
+			}
+			if _, err := s.admin.Exec(t.Context(), `update quotes set status = 'sent', version = version + 2 where id = $1`, id); err == nil || !strings.Contains(err.Error(), "raises its version by one") {
+				t.Errorf("won: a version may not skip: %v", err)
+			}
+		} else if slices.Contains([]string{"lost", "abandoned"}, from) {
 			if _, err := s.admin.Exec(t.Context(), `update quotes set status = 'sent', version = version + 1 where id = $1`, id); err == nil || !strings.Contains(err.Error(), "concluded quote cannot change") {
 				t.Errorf("%s: the owner's statement: %v", from, err)
 			}
@@ -343,13 +370,13 @@ func TestIntegrationCloseStoresReasonAndNote(t *testing.T) {
 		return *p
 	}
 	for fields, want := range map[string]string{
-		won: "won - -", abandoned + `,"note":" bütçe\nyok "`: "abandoned - bütçe yok", lostPrice: "lost price -",
+		won: "won - -", won + `,"note":" gelecek\nyıl "`: "won - gelecek yıl", abandoned + `,"note":" bütçe\nyok "`: "abandoned - bütçe yok", lostPrice: "lost price -",
 		`"outcome":"lost","reason":"competitor","note":""`: "lost competitor -", `"outcome":"lost","reason":"timing"`: "lost timing -",
 		`"outcome":"lost","reason":"other","note":"` + strings.Repeat("ş", 500) + `"`: "lost other " + strings.Repeat("ş", 500),
 	} {
 		id := s.quote(t, u, c, 1, "2027-01-31")
 		s.change(t, u, id, "send", "")
-		s.change(t, u, id, "close", fields)
+		s.change(t, u, id, pathOf(fields), fields)
 		d := s.detail(t, u, id)
 		if d.Closing == nil || d.Closing.Outcome+" "+str(d.Closing.Reason)+" "+str(d.Closing.Note) != want {
 			t.Errorf("%.60s: %+v", fields, d.Closing)
@@ -357,8 +384,8 @@ func TestIntegrationCloseStoresReasonAndNote(t *testing.T) {
 	}
 	id := s.quote(t, u, c, 1, "2027-01-31")
 	s.change(t, u, id, "send", "")
-	for _, fields := range []string{`"outcome":"lost"`, `"outcome":"lost","reason":"weather"`, `"outcome":"lost","reason":"other"`, `"outcome":"won","reason":"price"`, `"outcome":"won","note":"` + strings.Repeat("ş", 501) + `"`} {
-		if a := s.send(t, u, http.MethodPost, quotesPath+"/"+id+"/close", s.newKey(), body(1, fields)); a.code != http.StatusUnprocessableEntity {
+	for _, fields := range []string{`"outcome":"lost"`, `"outcome":"lost","reason":"weather"`, `"outcome":"lost","reason":"other"`, won + `,"reason":"price"`, won + `,"note":"` + strings.Repeat("ş", 501) + `"`} {
+		if a := s.send(t, u, http.MethodPost, quotesPath+"/"+id+"/"+pathOf(fields), s.newKey(), body(1, fields)); a.code != http.StatusUnprocessableEntity {
 			t.Errorf("%.60s: %d %s", fields, a.code, a.body)
 		}
 	}
@@ -398,7 +425,7 @@ func TestIntegrationClosedLeavesThePipeline(t *testing.T) {
 	check(1+2+4, 3) // draft, sent, revising
 	s.change(t, u, ids["draft"], "close", abandoned)
 	check(2+4, 2)
-	s.change(t, u, ids["sent"], "close", won)
+	s.change(t, u, ids["sent"], "win", won)
 	check(4, 1)
 	s.change(t, u, ids["revising"], "close", lostPrice)
 	check(0, 0)
@@ -419,7 +446,7 @@ func TestIntegrationClosedByQuarter(t *testing.T) {
 	closeOne := func(u user, c string, lira int64, fields string) {
 		id := s.quote(t, u, c, lira, "2027-12-31")
 		s.change(t, u, id, "send", "")
-		s.change(t, u, id, "close", fields)
+		s.change(t, u, id, pathOf(fields), fields)
 	}
 	// 31 December, 23:30 UTC
 	closeOne(ist, cIst, 10, won)
@@ -477,7 +504,7 @@ func TestIntegrationLifecycleRoles(t *testing.T) {
 	c := s.customer(t, owner, "Gizli Müşteri")
 	owners := s.quote(t, owner, c, 100, "2027-01-31")
 	s.change(t, owner, owners, "send", "")
-	s.change(t, owner, owners, "close", won)
+	s.change(t, owner, owners, "win", won)
 
 	// a colleague's concluded quote does not show in any way
 	if l := s.list(t, sales); l.HasClosed || !s.list(t, owner).HasClosed || !s.list(t, finance).HasClosed {
@@ -516,10 +543,25 @@ func TestIntegrationLifecycleRoles(t *testing.T) {
 	if d := s.detail(t, sales, open); d.Actions.Send || !d.Actions.Revise || len(d.Actions.Outcomes) != 3 {
 		t.Errorf("sales is offered %+v", d.Actions)
 	}
+	// the owner alone may undo a win, a colleague's as well as their own
+	mine := s.quote(t, sales, c, 9, "2027-05-31")
+	s.change(t, sales, mine, "send", "")
+	s.change(t, sales, mine, "win", won)
+	for _, u := range []user{owner, sales, finance} {
+		if got := s.detail(t, u, mine).Actions.UndoWin; got != (u == owner) {
+			t.Errorf("%s is offered to undo a win: %v", u.email, got)
+		}
+	}
+	if s.detail(t, owner, own).Actions.UndoWin || s.detail(t, owner, open).Actions.UndoWin {
+		t.Error("only a win can be undone")
+	}
+	if a := s.send(t, sales, http.MethodPost, quotesPath+"/"+mine+"/undo-win", s.newKey(), body(2, `"job":null,"reason":"yanlış"`)); a.code != http.StatusForbidden {
+		t.Errorf("sales undoes a win: %d %s", a.code, a.body)
+	}
 	before := s.detail(t, owner, open)
 	events := s.count(t, `select count(*) from event_log`)
 	for _, u := range []user{finance, viewer} {
-		for _, op := range operations {
+		for _, op := range append(slices.Clone(operations), struct{ name, path, fields string }{"undo", "undo-win", `"job":null,"reason":"yanlış"`}) {
 			a := s.send(t, u, http.MethodPost, quotesPath+"/"+open+"/"+op.path, s.newKey(), body(before.Version, op.fields))
 			if a.code != http.StatusForbidden || strings.Contains(a.body, "Gizli") || strings.Contains(a.body, "TKF") {
 				t.Errorf("%s, %s: %d %s", u.email, op.name, a.code, a.body)
@@ -588,7 +630,7 @@ func TestIntegrationLifecycleNeverCrossesTenants(t *testing.T) {
 	for _, fields := range []string{won, lostPrice, abandoned} {
 		id := s.quote(t, ua, ca, 1_000, "2027-01-31")
 		s.change(t, ua, id, "send", "")
-		s.change(t, ua, id, "close", fields)
+		s.change(t, ua, id, pathOf(fields), fields)
 	}
 	if got := seen(ub); got != first {
 		t.Errorf("A's work shows in B:\n%s\n%s", first, got)
@@ -596,7 +638,7 @@ func TestIntegrationLifecycleNeverCrossesTenants(t *testing.T) {
 	s.clock.Advance(100 * 24 * time.Hour) // B's first quarter with a conclusion must not be A's
 	id := s.quote(t, ub, cb, 9, "2027-12-31")
 	s.change(t, ub, id, "send", "")
-	s.change(t, ub, id, "close", won)
+	s.change(t, ub, id, "win", won)
 	if l := s.closed(t, ub, ""); len(l.Quarters) != 1 || l.Won.Total != 900 || l.WinRate.ByCount != 100 {
 		t.Errorf("B: %+v", l)
 	}
@@ -615,7 +657,7 @@ func TestIntegrationConcurrentChangesOneWins(t *testing.T) {
 	for round := range 3 {
 		id := s.quote(t, u, c, 1, "2027-01-31")
 		s.change(t, u, id, "send", "")
-		allowed := []struct{ path, fields string }{{"revisions", revise450}, {"close", won}, {"close", lostPrice}, {"close", abandoned}}
+		allowed := []struct{ path, fields string }{{"revisions", revise450}, {"win", won}, {"close", lostPrice}, {"close", abandoned}}
 		stored := 0
 		for i, a := range s.together(t, 8, func(i int) (answer, error) {
 			op := allowed[i%4]
@@ -723,7 +765,7 @@ func TestIntegrationLifecycleEvents(t *testing.T) {
 	s.change(t, u, id, "send", "")
 	s.change(t, u, id, "revisions", revise450)
 	s.change(t, u, id, "send", "")
-	s.change(t, u, id, "close", won)
+	s.change(t, u, id, "win", won)
 	rows, err := s.admin.Query(t.Context(), `select kind || ' ' || subject from event_log
 		where kind <> 'quote_opened' and actor_id = $1 and tenant_id = $2 and occurred_at = $3 order by subject`, u.id, u.org, newYear.Add(time.Hour))
 	if err != nil {
@@ -737,7 +779,7 @@ func TestIntegrationLifecycleEvents(t *testing.T) {
 		}
 		got = append(got, e)
 	}
-	want := []string{"quote_sent TKF-2027-001 R0 draft>sent", "quote_revised TKF-2027-001 R1 sent>revising", "quote_closed TKF-2027-001 R1 sent>won", "quote_sent TKF-2027-001 R1 revising>sent"}
+	want := []string{"quote_sent TKF-2027-001 R0 draft>sent", "quote_revised TKF-2027-001 R1 sent>revising", "quote_closed TKF-2027-001 R1 sent>won", "job_opened İŞ-001 TKF-2027-001 R1", "quote_sent TKF-2027-001 R1 revising>sent"}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

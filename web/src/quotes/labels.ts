@@ -1,7 +1,7 @@
 import type { CustomerInput, ExpiryGroup, Field, QuoteInput } from "../api/quotes";
 import type { CloseInput, Done, LossReason, Outcome, RevisionInput, Status } from "../api/quoteLifecycle";
 
-/** Teklif Hattı, ayrıntı ve formların metinleri (spec 0005 ve 0007, "Metinler (birebir)"). */
+/** Teklif Hattı, ayrıntı ve formların metinleri (spec 0005, 0007 ve 0010, "Metinler (birebir)"). */
 export const texts = {
   total: "Açık teklif toplamı",
   ownTotal: "Açık tekliflerimin toplamı",
@@ -76,7 +76,14 @@ export const texts = {
   goBack: "Geri",
   confirm: "Onaylayın",
   irreversible: "Bu işlem geri alınamaz. Teklif açık toplamdan ve karnedeki “Açık teklif hattı”ndan düşer.",
+  winEffect: "Teklif açık toplamdan ve karnedeki “Açık teklif hattı”ndan düşer. Yanlış kapatılan teklifi yalnız şirket sahibi, gerekçe yazarak geri alabilir.",
   confirmClose: "Evet, sonuçlandır",
+  job: "İş",
+  noJob: "Henüz açılmadı",
+  openJob: "İş aç",
+  undoWin: "Kazanıldı’yı geri al",
+  undone: "Kazanıldı geri alındı",
+  undoReason: "Geri alma gerekçesi",
   changeError: "İşlem kaydedilemedi",
   changed: "Bu teklif siz bakarken değişti; son işleminiz kaydedilmedi. Güncel hali aşağıda.",
 } as const;

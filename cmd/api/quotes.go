@@ -10,6 +10,7 @@ import (
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/app"
 	idhttp "github.com/AhmetKoca32/company-scorecard-v2/internal/identity/http"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/infra"
+	japp "github.com/AhmetKoca32/company-scorecard-v2/internal/jobs/app"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/clock"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/eventlog"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/ratelimit"
@@ -18,10 +19,11 @@ import (
 	qinfra "github.com/AhmetKoca32/company-scorecard-v2/internal/quotes/infra"
 )
 
-// newQuotes wires customers and quotes: identity's sessions guard the routes and name the actor.
-func newQuotes(identity *app.Service, pool *pgxpool.Pool, clk clock.Clock, writesPerMinute, detailsPerMinute int) (*qapp.Service, *qhttp.Handler, error) {
+// newQuotes wires customers and quotes: identity's sessions guard the routes and name the actor, jobs tells
+// which quote has one.
+func newQuotes(identity *app.Service, jobs japp.QuoteJobs, pool *pgxpool.Pool, clk clock.Clock, writesPerMinute, detailsPerMinute int) (*qapp.Service, *qhttp.Handler, error) {
 	svc, err := qapp.NewService(qapp.Deps{
-		Store: qinfra.NewPostgres(pool), Actors: qinfra.NewActors(identity), TitleKeys: qinfra.TitleKeys{},
+		Store: qinfra.NewPostgres(pool), Actors: qinfra.NewActors(identity), Jobs: qinfra.NewJobs(jobs), TitleKeys: qinfra.TitleKeys{},
 		Attempts: qinfra.NewAttempts(eventlog.NewWriter(pool), clk), Clock: clk, IDs: infra.IDs{},
 	})
 	if err != nil {

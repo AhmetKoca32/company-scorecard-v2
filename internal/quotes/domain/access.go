@@ -22,12 +22,14 @@ const (
 	OpenQuote     Action = "open_quote"
 	// ChangeQuote is marking, revising and concluding a quote the role sees.
 	ChangeQuote Action = "change_quote"
+	// UndoWin is taking a win back.
+	UndoWin Action = "undo_win"
 )
 
 // allowed is the whole permission matrix. What is not in it is refused: an unknown role, a role added
 // later, and the viewer, who has no entry on purpose.
 var allowed = map[Role]map[Action]bool{
-	RoleOwner:   {ReadCustomers: true, AddCustomer: true, ReadQuotes: true, OpenQuote: true, ChangeQuote: true},
+	RoleOwner:   {ReadCustomers: true, AddCustomer: true, ReadQuotes: true, OpenQuote: true, ChangeQuote: true, UndoWin: true},
 	RoleSales:   {ReadCustomers: true, AddCustomer: true, ReadQuotes: true, OpenQuote: true, ChangeQuote: true},
 	RoleFinance: {ReadCustomers: true, ReadQuotes: true},
 }

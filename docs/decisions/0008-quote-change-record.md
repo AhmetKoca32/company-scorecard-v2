@@ -1,6 +1,6 @@
 # ADR 0008 — Teklif değişiklik kaydı ve sürüm denetimi
 
-- Status: Accepted
+- Status: Accepted; "sonuç değişmez" maddesi [ADR 0010](0010-one-transaction-across-modules.md) ile daraldı ("Kazanıldı" geri alınabilir)
 - Date: 2026-12-27
 
 ## Context

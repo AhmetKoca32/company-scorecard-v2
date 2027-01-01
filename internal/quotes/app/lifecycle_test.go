@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -245,5 +246,131 @@ func TestClosedQuotesOfAQuarter(t *testing.T) {
 	w.actors.p.Role = domain.RoleFinance
 	if c, err := w.svc.ClosedQuotes(ctx, actor, ""); err != nil || c.OwnOnly || w.store.asked != "" {
 		t.Errorf("finance sees all: %+v, %v", c, err)
+	}
+}
+
+// 0010/AC-2: a win needs a plan, which this command does not take. Everything else is judged before.
+func TestClosingAsWonIsRefused(t *testing.T) {
+	w, id := opened(t, domain.RoleOwner)
+	ctx := t.Context()
+	won := app.CloseFields{Outcome: domain.StatusWon}
+	if _, err := w.svc.CloseQuote(ctx, actor, in(id, 0, 10), won); !errors.Is(err, app.ErrInvalidTransition) {
+		t.Errorf("a draft is not won, plan or not: %v", err)
+	}
+	if _, err := w.svc.SendQuote(ctx, actor, in(id, 0, 11)); err != nil {
+		t.Fatal(err)
+	}
+	var invalid app.ValidationError
+	if _, err := w.svc.CloseQuote(ctx, actor, in(id, 1, 12), won); !errors.As(err, &invalid) || invalid.Error() != "invalid input: plan: required" {
+		t.Errorf("%v", err)
+	}
+	won.Reason = domain.ReasonPrice
+	if _, err := w.svc.CloseQuote(ctx, actor, in(id, 1, 13), won); !errors.As(err, &invalid) || invalid.Error() != "invalid input: reason: invalid" {
+		t.Errorf("%v", err)
+	}
+	if len(w.store.changes) != 1 {
+		t.Errorf("%d changes", len(w.store.changes))
+	}
+}
+
+// 0010/AC-14: what the jobs module calls, with its own checks in their place.
+func TestWinAndUndo(t *testing.T) {
+	w, id := opened(t, domain.RoleOwner)
+	ctx := t.Context()
+	if _, err := w.svc.SendQuote(ctx, actor, in(id, 0, 10)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := w.svc.WinQuote(ctx, actor, in(id, 1, 11), "", " imzalandı ")
+	if err != nil || !got.Won || got.Repeated || got.Number() != "TKF-2027-001" || w.store.changes[1].Note != "imzalandı" {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if again, err := w.svc.WinQuote(ctx, actor, in(id, 1, 11), "", "imzalandı"); err != nil || !again.Repeated {
+		t.Errorf("the same request again: %+v, %v", again, err)
+	}
+	d, err := w.svc.QuoteDetail(ctx, actor, id)
+	if err != nil || !d.MayOpenJob || !d.MayUndoWin || d.Job != nil || d.Undone != nil || d.Closing == nil {
+		t.Errorf("won, without a job: %+v, %v", d, err)
+	}
+	w.jobs.active[id] = app.JobRef{ID: "j1", Number: "İŞ-001", Version: 2}
+	if d, err := w.svc.QuoteDetail(ctx, actor, id); err != nil || d.MayOpenJob || !d.MayUndoWin || d.Job == nil || d.Job.Version != 2 {
+		t.Errorf("won, with a job: %+v, %v", d, err)
+	}
+
+	order, stop := []string{}, ""
+	check := func(name string) func(context.Context) error {
+		return func(context.Context) error {
+			order = append(order, name)
+			if stop == name {
+				return errors.New(name)
+			}
+			return nil
+		}
+	}
+	undo := func(version, k int, reason string) (app.QuoteForJob, error) {
+		order = order[:0]
+		return w.svc.UndoWin(ctx, actor, in(id, version, k), reason, check("seen"), check("state"))
+	}
+	if _, err := undo(1, 12, ""); !errors.Is(err, app.ErrQuoteChanged) || len(order) != 0 {
+		t.Errorf("an old version comes before the caller's checks: %v %v", err, order)
+	}
+	for _, name := range []string{"seen", "state"} {
+		stop = name
+		if _, err := undo(2, 12, ""); err == nil || err.Error() != name {
+			t.Errorf("%s comes before the reason: %v", name, err)
+		}
+	}
+	stop = ""
+	var invalid app.ValidationError
+	if _, err := undo(2, 12, " "); !errors.As(err, &invalid) || invalid.Error() != "invalid input: reason: required" {
+		t.Errorf("%v", err)
+	}
+	w.clock.Advance(24 * time.Hour)
+	if got, err := undo(2, 12, "yanlış"); err != nil || got.Repeated || !slices.Equal(order, []string{"seen", "state"}) {
+		t.Fatalf("%+v, %v %v", got, err, order)
+	}
+	if got, err := undo(2, 12, "yanlış"); err != nil || !got.Repeated || len(order) != 0 {
+		t.Errorf("a repeated undoing asks nothing: %+v, %v %v", got, err, order)
+	}
+	d, err = w.svc.QuoteDetail(ctx, actor, id)
+	if err != nil || d.Status != domain.StatusSent || d.Closing != nil || d.Undone == nil || d.Undone.Note != "yanlış" || d.Undone.By != "Ad u1" || d.MayUndoWin || d.MayOpenJob || d.Job != nil || len(d.Outcomes) != 3 {
+		t.Errorf("undone: %+v, %v", d, err)
+	}
+	if _, err := undo(3, 13, "x"); !errors.Is(err, app.ErrInvalidTransition) {
+		t.Errorf("a sent quote: %v", err)
+	}
+	if l, err := w.svc.Quotes(ctx, actor); err != nil || l.HasClosed || len(l.Rows) != 1 {
+		t.Errorf("back in the pipeline: %+v, %v", l, err)
+	}
+	if _, err := w.svc.WinQuote(ctx, actor, in(id, 3, 14), "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := w.svc.QuoteDetail(ctx, actor, id); err != nil || d.Undone != nil || d.Closing == nil {
+		t.Errorf("won again: %+v, %v", d, err)
+	}
+	for _, role := range []domain.Role{domain.RoleSales, domain.RoleFinance, domain.RoleViewer} {
+		w.actors.p.Role = role
+		if _, err := undo(4, 15, "x"); !errors.Is(err, app.ErrForbidden) {
+			t.Errorf("%s: %v", role, err)
+		}
+	}
+	w.actors.p.Role = domain.RoleSales
+	if d, err := w.svc.QuoteDetail(ctx, actor, id); err != nil || d.MayUndoWin {
+		t.Errorf("sales is offered the undoing: %v", err)
+	}
+}
+
+func TestSeeCustomer(t *testing.T) {
+	w := newWorld(t, domain.RoleOwner)
+	known := w.customer(t, "Aras", 1).Customer.ID
+	if err := w.svc.SeeCustomer(t.Context(), actor, known); err != nil {
+		t.Error(err)
+	}
+	for _, id := range []string{key(9), "bad", ""} {
+		if err := w.svc.SeeCustomer(t.Context(), actor, id); !errors.Is(err, app.ErrCustomerNotFound) {
+			t.Errorf("%q: %v", id, err)
+		}
+	}
+	if !slices.Equal(w.attempts.ids, []string{"u1 " + key(9)}) {
+		t.Errorf("%v", w.attempts.ids)
 	}
 }

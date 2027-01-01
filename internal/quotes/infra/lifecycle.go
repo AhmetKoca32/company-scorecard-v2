@@ -33,6 +33,22 @@ func (p *Postgres) Quote(ctx context.Context, orgID, responsibleID, id string) (
 	return q, err
 }
 
+// LockQuote locks the row first and reads it with a second statement: one that does both would wait, and
+// then join the quote as it is with the revision it saw before the wait.
+func (p *Postgres) LockQuote(ctx context.Context, orgID, responsibleID, id string) (app.Quote, error) {
+	var q app.Quote
+	err := tenant.WithTx(ctx, p.pool, orgID, func(tx pgx.Tx) error {
+		sql, args := ofResponsible(`select q.id from quotes q where q.organization_id = $1 and q.id = $2`, []any{orgID, id}, responsibleID)
+		if err := tx.QueryRow(ctx, sql+` for update of q`, args...).Scan(&q.ID); err != nil {
+			return noRow(err)
+		}
+		var err error
+		q, err = scanQuote(tx.QueryRow(ctx, quoteSelect+`q.id = $2`, orgID, id))
+		return noRow(err)
+	})
+	return q, err
+}
+
 const changeColumns = `ch.version, ch.operation, ch.from_status, ch.to_status, ch.rev, coalesce(ch.reason, ''), coalesce(ch.note, ''), ch.actor_id, ch.created_at`
 
 func scanChange(r pgx.Row, more ...any) (app.Change, error) {
@@ -74,7 +90,7 @@ func (p *Postgres) History(ctx context.Context, orgID string, q app.Quote) (app.
 }
 
 // eventKinds name the event of an operation; every other operation concludes the quote.
-var eventKinds = map[domain.Operation]string{domain.OpSend: EventQuoteSent, domain.OpRevise: EventQuoteRevised}
+var eventKinds = map[domain.Operation]string{domain.OpSend: EventQuoteSent, domain.OpRevise: EventQuoteRevised, domain.OpUndo: EventQuoteWinUndone}
 
 // ChangeQuote stores a change in one transaction: the quote's state and version, the revision if there
 // is one, the change and its event. The update waits for a concurrent change of the same quote and then
@@ -138,9 +154,10 @@ func (p *Postgres) ChangeByRequest(ctx context.Context, a app.Actor, quoteID, ke
 	return c, r, err
 }
 
-// concludedIn joins the change that concluded a quote; an open quote has none.
+// concludedIn joins the change that concluded a quote. It is the last one: an open quote has none, and a
+// win that was undone is no conclusion any more, so a quote counts once at most.
 const concludedIn = ` join quote_changes ch on ch.organization_id = q.organization_id and ch.quote_id = q.id
-	and ch.operation in ('won', 'lost', 'abandoned')`
+	and ch.version = q.version and ch.operation in ('won', 'lost', 'abandoned')`
 
 // ClosedQuotes lists what was concluded in [from, to), the last first.
 func (p *Postgres) ClosedQuotes(ctx context.Context, orgID, responsibleID string, from, to time.Time) ([]app.ClosedQuote, error) {

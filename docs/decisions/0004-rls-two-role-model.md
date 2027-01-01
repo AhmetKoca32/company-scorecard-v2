@@ -1,6 +1,6 @@
 # ADR 0004 — Tenant izolasyonu: RLS ve iki veritabanı rolü
 
-- Status: Accepted
+- Status: Accepted; işlem girişlerine `tenant.Atomically` eklendi ([ADR 0010](0010-one-transaction-across-modules.md))
 - Date: 2026-12-20
 
 ## Context

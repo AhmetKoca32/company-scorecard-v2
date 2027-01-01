@@ -1,5 +1,6 @@
 import { setSession } from "../auth/session";
 import { closedList, closedRow, detail, emptyClosedList, lostDetail, quoteId } from "../quotes/fixtures";
+import { changeQuoteJob, type QuoteJobChange } from "./jobs";
 import { changeQuote, loadClosed, loadQuote, type Change } from "./quoteLifecycle";
 
 function answer(...replies: Array<[status: number, body: unknown]>) {
@@ -48,6 +49,9 @@ describe("ayrıntı isteği", () => {
     ["bozuk sürüm", { revisions: [{ rev: 0 }] }],
     ["bilinmeyen işlem", { actions: { send: true, revise: true, outcomes: ["reopened"] } }],
     ["gördüğü hal yok", { version: undefined }],
+    ["işin sürümü yok", { job: { id: "j", number: "İŞ-001" } }],
+    ["geri alma bilgisi eksik", { undone: { on: "2026-12-28" } }],
+    ["iş işlemleri yok", { actions: { send: true, revise: true, outcomes: [] } }],
   ])("%s: hatadır", async (_, over) => {
     answer([200, { ...detail(), ...over }]);
     expect(await loadQuote(quoteId)).toEqual(error);
@@ -63,7 +67,7 @@ describe("işlem isteği", () => {
   it.each<[Change, string, Record<string, unknown>]>([
     [{ operation: "send" }, "send", {}],
     [revise, "revisions", { amount_kurus: 100, valid_until: "2027-01-26", note: "n" }],
-    [{ operation: "close", input: { outcome: "won", note: "" } }, "close", { outcome: "won", note: "" }],
+    [{ operation: "close", input: { outcome: "abandoned", note: "" } }, "close", { outcome: "abandoned", note: "" }],
   ])("%o kendi adresine görülen halle ve anahtarla gider", async (change, path, input) => {
     const fetched = answer([200, { change: { operation: "revise", rev: 1 }, quote: detail() }]);
     expect(await changeQuote(quote, change, "k-1")).toEqual({ kind: "ok", done: { operation: "revise", rev: 1 }, quote: detail() });
@@ -71,6 +75,42 @@ describe("işlem isteği", () => {
     expect(url).toBe(`/api/v1/quotes/${quoteId}/${path}`);
     expect(JSON.parse(String(init?.body))).toEqual({ version: 3, ...input });
     expect(init?.headers).toMatchObject({ "Idempotency-Key": "k-1" });
+  });
+
+  const plan = { template: "single", start: "2027-01" } as const;
+  const job = { id: "01900000-0000-7000-8000-000000000103", number: "İŞ-003" };
+  const ref = { id: quoteId, number: "TKF-2026-013" };
+  const win: QuoteJobChange = { operation: "win", input: { note: "", plan } };
+  it.each<[QuoteJobChange, string, Record<string, unknown>]>([
+    [win, "win", { note: "", plan }],
+    [{ operation: "open_job", input: { plan } }, "job", { plan }],
+    [{ operation: "undo", input: { job: { id: job.id, version: 2 }, reason: "r" } }, "undo-win", { job: { id: job.id, version: 2 }, reason: "r" }],
+    [{ operation: "undo", input: { job: null, reason: "r" } }, "undo-win", { job: null, reason: "r" }],
+  ])("işle birlikte: %o kendi adresine görülen halle ve anahtarla gider", async (change, path, input) => {
+    const fetched = answer([200, { job, quote: ref }]);
+    expect(await changeQuoteJob(quote, change, "k-1")).toEqual({ kind: "ok", job, quote: ref });
+    const [url, init] = fetched.mock.calls[0] ?? [];
+    expect(url).toBe(`/api/v1/quotes/${quoteId}/${path}`);
+    expect(JSON.parse(String(init?.body))).toEqual({ version: 3, ...input });
+    expect(init?.headers).toMatchObject({ "Idempotency-Key": "k-1" });
+  });
+
+  it("işle birlikte: ret nedenleri ayrılır, işsiz kazanma yanıtı hatadır", async () => {
+    for (const type of ["job-changed", "quote-changed", "transition-not-allowed", "already-saved"]) {
+      answer([409, { type: `/problems/${type}` }]);
+      expect(await changeQuoteJob(quote, win, "k")).toEqual({ kind: "changed" });
+    }
+    answer([409, { type: "/problems/has-collections" }]);
+    expect(await changeQuoteJob(quote, win, "k")).toEqual({ kind: "collected" });
+    answer([404, { type: "/problems/not-found" }]);
+    expect(await changeQuoteJob(quote, win, "k")).toEqual({ kind: "missing" });
+    const refused = (field: string): [number, unknown] => [422, { type: "/problems/invalid-fields", errors: [{ field, code: "repeated" }] }];
+    answer(refused("plan.lines.1.month"));
+    expect(await changeQuoteJob(quote, win, "k")).toEqual({ kind: "invalid", errors: { "plan.lines.1.month": "repeated" } });
+    for (const bad of [refused("reason"), refused("plan.lines.x.month"), [200, { job: null, quote: ref }] as [number, unknown], [403, { type: "/problems/forbidden" }] as [number, unknown]]) {
+      answer(bad);
+      expect(await changeQuoteJob(quote, win, "k")).toEqual(error);
+    }
   });
 
   it("değişmiş, bulunamayan ve alanı reddedilen işlem ayrılır", async () => {

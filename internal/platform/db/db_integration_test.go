@@ -121,6 +121,18 @@ func TestIntegrationRuntimeRoleGuard(t *testing.T) {
 		// the table of spec 0007
 		{"quote_changes without row-level security", `alter table quote_changes disable row level security`,
 			`alter table quote_changes enable row level security`, "row-level security is off on quote_changes"},
+		// the tables of spec 0010
+		{"jobs without a policy", `drop policy jobs_tenant on jobs`,
+			`create policy jobs_tenant on jobs using (organization_id = public.app_tenant_id()) with check (organization_id = public.app_tenant_id())`,
+			"jobs has no row-level security policy"},
+		{"job_plans without row-level security", `alter table job_plans disable row level security`,
+			`alter table job_plans enable row level security`, "row-level security is off on job_plans"},
+		{"revenue_lines without row-level security", `alter table revenue_lines disable row level security`,
+			`alter table revenue_lines enable row level security`, "row-level security is off on revenue_lines"},
+		{"job_changes without row-level security", `alter table job_changes disable row level security`,
+			`alter table job_changes enable row level security`, "row-level security is off on job_changes"},
+		{"job_counters without row-level security", `alter table job_counters disable row level security`,
+			`alter table job_counters enable row level security`, "row-level security is off on job_counters"},
 	} {
 		if _, err := owner.Exec(ctx, c.breakIt); err != nil {
 			t.Fatal(err)

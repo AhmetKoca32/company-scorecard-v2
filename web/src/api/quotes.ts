@@ -89,7 +89,7 @@ export type SaveCustomerResult = SaveResult<CustomerInput, Customer> | { kind: "
  * Tarihler alındıktan sonra kurumun günü bitti mi? askedAt, isteğin gönderildiği andaki Date.now()'dır:
  * zamanlayıcı ve performance.now() uyuyan bilgisayarda durur. Saat geri alınmışsa süre bilinemez, bitmiş sayılır.
  */
-export function dayPassed(askedAt: number, dates: FormDates): boolean {
+export function dayPassed(askedAt: number, dates: Pick<FormDates, "day_ends_in_seconds">): boolean {
   const gone = Date.now() - askedAt;
   return gone < 0 || gone >= dates.day_ends_in_seconds * 1000;
 }

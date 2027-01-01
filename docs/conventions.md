@@ -83,6 +83,11 @@ Araç sürümleri (yerel ve `.github/workflows/check.yml` aynı): golangci-lint 
 - `TKF-…` metniyle sıralama 1000'i 999'un altına koyar, UUID v7 aynı milisaniyede rastgeledir — sıra `created_at, year, seq` — 0005
 - Gerçek rakam boş "—"den geniştir: dört sayılı satır 3+1 bölünebilir — en uzun tutarla ("₺1.250,00M") tarayıcıda ölçülür, jsdom düzeni göstermez — 0005
 - `check` kısıtı NULL'a varırsa satırı kabul eder (`char_length(note) between 1 and 500`, `note` NULL iken geçer) — zorunlu alanda `is not null` açıkça yazılır, reddi test veritabanında denenir — 0007
+- `select … for update`, birleştirilen her tabloyu kilitler ve hepsinde `UPDATE` yetkisi ister: çalışma rolünde "permission denied" — kilit adıyla alınır (`for update of q`) — 0010
+- `tenant.Atomically` içinde havuzdan ikinci bağlantı almak: tek kullanıcıda çalışır, havuz dolunca kilitlenir — içeride yalnız `WithTx` kullanan yollar çağrılır, tek bağlantılı havuzla sınanır — 0010
+- Ertelenmiş kısıt hatası `insert`'te değil `commit`'te gelir: tablo testi işlemi bitirmezse reddi görmez — 0010
+- Teklifin sonucunu "`won` satırı var mı" diye okumak, geri alınan kazancı da sayar — sonuç `ch.version = q.version` olan satırdır — 0010
+- Tablo okuyan tetikleyici fonksiyonunda şemasız tablo adı: çalışma rolü aynı adla geçici tablo kurarsa denetim onu okur — fonksiyon `set search_path = public, pg_temp` ile tanımlanır, test geçici tabloyla dener — 0010
 
 ## Enforced by tooling
 `gofmt`, `go vet`, `golangci-lint`, `go build`, `govulncheck` (Go); `tsc --noEmit` (strict), ESLint, `npm audit` (web);

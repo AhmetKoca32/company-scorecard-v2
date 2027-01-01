@@ -1,5 +1,6 @@
 import indexHtml from "../index.html?raw";
 import baseCss from "./base.css?raw";
+import jobsCss from "./jobs/jobs.css?raw";
 import loginCss from "./login.css?raw";
 import quotesCss from "./quotes/quotes.css?raw";
 import scorecardCss from "./scorecard/scorecard.css?raw";
@@ -13,6 +14,7 @@ const sheets = {
   "shell.css": strip(shellCss),
   "scorecard.css": strip(scorecardCss),
   "quotes.css": strip(quotesCss),
+  "jobs.css": strip(jobsCss),
 };
 const all = Object.values(sheets).join("\n");
 

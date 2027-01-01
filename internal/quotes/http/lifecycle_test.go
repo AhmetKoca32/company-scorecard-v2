@@ -107,7 +107,7 @@ func TestChangesOnTheWire(t *testing.T) {
 	}
 	for _, want := range []string{`"id":"q1","number":"TKF-2027-001","version":5,"rev":2`, `"status":"lost","days_left":null,"responsible":"Ayşe","opened_on":"2027-01-01","status_since":"2027-01-05"`,
 		`{"rev":2,"amount_kurus":35000000,"valid_until":"2027-01-05","note":"indirim","author":"Can","added_on":"2027-01-05"}`, `"note":null,"author":"Ayşe"`,
-		`"closing":{"outcome":"lost","on":"2027-01-05","reason":"price","note":null,"by":"Can"}`, `"actions":{"send":false,"revise":false,"outcomes":[]}`} {
+		`"closing":{"outcome":"lost","on":"2027-01-05","reason":"price","note":null,"by":"Can"}`, `"undone":null,"job":null,"actions":{"send":false,"revise":false,"outcomes":[],"open_job":false,"undo_win":false}`} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("want %s in %s", want, rec.Body)
 		}
@@ -117,7 +117,7 @@ func TestChangesOnTheWire(t *testing.T) {
 		t.Errorf("the service got %+v %+v", s.change, s.closing)
 	}
 	s.result.Detail.Status, s.result.Detail.Outcomes, s.result.Detail.MaySend = "revising", []app.QuoteStatus{"lost"}, true
-	if rec := send(t, h, "u1", http.MethodGet, "/api/v1/quotes/q1", ""); !strings.Contains(rec.Body.String(), `"days_left":4`) || !strings.Contains(rec.Body.String(), `"closing":null,"actions":{"send":true,"revise":false,"outcomes":["lost"]}`) {
+	if rec := send(t, h, "u1", http.MethodGet, "/api/v1/quotes/q1", ""); !strings.Contains(rec.Body.String(), `"days_left":4`) || !strings.Contains(rec.Body.String(), `"closing":null,"undone":null,"job":null,"actions":{"send":true,"revise":false,"outcomes":["lost"],"open_job":false,"undo_win":false}`) {
 		t.Errorf("an open quote: %s", rec.Body)
 	}
 }
@@ -180,5 +180,17 @@ func TestChangeRateLimit(t *testing.T) {
 	}
 	if rec := send(t, h, "u1", http.MethodPost, "/api/v1/quotes", goodQuote); rec.Code != http.StatusCreated {
 		t.Errorf("opening a quote has an allowance of its own: %d", rec.Code)
+	}
+}
+
+// 0010/AC-15
+func TestJobAndUndoOnTheWire(t *testing.T) {
+	s := &stub{result: app.ChangeResult{Detail: app.Detail{Undone: &app.Closing{Change: app.Change{Note: "yanlış"}, By: "Can", On: today},
+		Job: &app.JobRef{ID: "j1", Number: "İŞ-001", Version: 3}, MayOpenJob: true, MayUndoWin: true}}}
+	rec := send(t, handler(t, s, &bytes.Buffer{}), "u1", http.MethodGet, "/api/v1/quotes/q1", "")
+	for _, want := range []string{`"undone":{"on":"2027-01-01","by":"Can","reason":"yanlış"}`, `"job":{"id":"j1","number":"İŞ-001","version":3}`, `"open_job":true,"undo_win":true`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("want %s in %s", want, rec.Body)
+		}
 	}
 }

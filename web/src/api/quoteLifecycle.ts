@@ -50,8 +50,12 @@ export interface QuoteDetail extends QuoteRef, Viewer, FormDates {
   /** Yeniden eskiye. */
   revisions: Revision[];
   closing: { outcome: Outcome; on: string; reason: LossReason | null; note: string | null; by: string } | null;
+  /** "Kazanıldı"nın son geri alınması; teklif yeniden sonuçlanınca null olur. */
+  undone: { on: string; by: string; reason: string } | null;
+  /** Teklifin aktif işi; version, geri alırken görülen iş olarak geri gönderilir. */
+  job: (QuoteRef & { version: number }) | null;
   /** Bu durumda ve bu rolde yapılabilenler. */
-  actions: { send: boolean; revise: boolean; outcomes: Outcome[] };
+  actions: { send: boolean; revise: boolean; outcomes: Outcome[]; open_job: boolean; undo_win: boolean };
 }
 
 export interface ClosedRow extends QuoteRef {
@@ -77,7 +81,7 @@ export interface ClosedList extends Viewer {
   quotes: ClosedRow[];
 }
 
-const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => list.some((x) => x === v);
+export const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => list.some((x) => x === v);
 const textOrNull = (v: unknown) => v === null || text(v);
 
 function isRevision(v: unknown): v is Revision {
@@ -96,6 +100,10 @@ function hasItsState(q: Partial<QuoteDetail> | null): boolean {
   return oneOf(outcomes, q?.status) && q?.days_left === null && isClosing(q.closing);
 }
 
+const isUndone = (v: Partial<NonNullable<QuoteDetail["undone"]>> | null | undefined) =>
+  v === null || (date(v?.on) && text(v?.by) && text(v?.reason));
+const isJob = (v: QuoteDetail["job"] | undefined) => v === null || (isQuoteRef(v) && integer(v.version));
+
 function isDetail(v: unknown): v is QuoteDetail {
   const q = v as Partial<QuoteDetail> | null;
   return (
@@ -108,6 +116,8 @@ function isDetail(v: unknown): v is QuoteDetail {
     text(q?.customer) &&
     integer(q?.amount_kurus) &&
     hasItsState(q) &&
+    isUndone(q?.undone) &&
+    isJob(q?.job) &&
     text(q?.responsible) &&
     date(q?.opened_on) &&
     date(q?.status_since) &&
@@ -116,6 +126,8 @@ function isDetail(v: unknown): v is QuoteDetail {
     q.revisions.every(isRevision) &&
     typeof q.actions?.send === "boolean" &&
     typeof q.actions.revise === "boolean" &&
+    typeof q.actions.open_job === "boolean" &&
+    typeof q.actions.undo_win === "boolean" &&
     Array.isArray(q.actions.outcomes) &&
     q.actions.outcomes.every((o) => oneOf(outcomes, o))
   );
@@ -146,11 +158,11 @@ function isClosedList(v: unknown): v is ClosedList {
   );
 }
 
-type Missing = { kind: "missing" };
-const isMissing = (res: Response, body: unknown) => res.status === 404 && (body as Problem | null)?.type === "/problems/not-found";
+export type Missing = { kind: "missing" };
+export const isMissing = (res: Response, body: unknown) => res.status === 404 && (body as Problem | null)?.type === "/problems/not-found";
 
 /** Biçimi bozuk kimlik hiçbir teklifin değildir; "closed" gibi bir metin de başka bir adrese istek olmamalı. */
-const isId = (id: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+export const isId = (id: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 
 export type LoadQuoteResult = { kind: "ok"; quote: QuoteDetail } | Missing | Failure;
 
@@ -169,9 +181,9 @@ export interface RevisionInput {
   note: string;
 }
 
-/** Neden yalnız "Kaybedildi" ile gider. */
+/** Neden yalnız "Kaybedildi" ile gider. "Kazanıldı" gelir planıyla kaydedilir (api/jobs.ts). */
 export interface CloseInput {
-  outcome: Outcome;
+  outcome: Exclude<Outcome, "won">;
   reason?: LossReason;
   note: string;
 }

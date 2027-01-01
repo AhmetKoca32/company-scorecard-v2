@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -145,6 +146,43 @@ func (s *store) Quote(_ context.Context, _, responsible, id string) (app.Quote, 
 	return app.Quote{}, app.ErrNoRow
 }
 
+func (s *store) LockQuote(ctx context.Context, org, responsible, id string) (app.Quote, error) {
+	return s.Quote(ctx, org, responsible, id)
+}
+
+func (s *store) CustomerTitles(_ context.Context, _ string, ids []string) (map[string]string, error) {
+	s.calls++
+	out := map[string]string{}
+	for _, c := range s.customers {
+		if slices.Contains(ids, c.ID) {
+			out[c.ID] = c.Title
+		}
+	}
+	return out, s.err
+}
+
+func (s *store) QuoteNumbers(_ context.Context, _ string, ids []string) (map[string]string, error) {
+	s.calls++
+	out := map[string]string{}
+	for i, q := range s.quotes {
+		if slices.Contains(ids, q.ID) {
+			out[q.ID] = s.quote(i).Number()
+		}
+	}
+	return out, s.err
+}
+
+// jobs answers for the jobs module: the active job of each quote.
+type jobs struct {
+	active map[string]app.JobRef
+	err    error
+}
+
+func (f *jobs) ActiveJob(_ context.Context, _ app.Actor, quoteID string) (app.JobRef, bool, error) {
+	j, ok := f.active[quoteID]
+	return j, ok, f.err
+}
+
 func (s *store) History(_ context.Context, _ string, q app.Quote) (app.History, error) {
 	var h app.History
 	for i, x := range s.quotes {
@@ -198,7 +236,7 @@ func (s *store) ClosedQuotes(_ context.Context, _, responsible string, from, to 
 	for i := len(s.quotes) - 1; i >= 0; i-- {
 		q := s.present(i)
 		for _, c := range s.changes {
-			if c.QuoteID == q.ID && c.To.Concluded() && !c.At.Before(from) && c.At.Before(to) && (responsible == "" || q.ResponsibleID == responsible) {
+			if c.QuoteID == q.ID && c.Version == q.Version && c.To.Concluded() && !c.At.Before(from) && c.At.Before(to) && (responsible == "" || q.ResponsibleID == responsible) {
 				out = append(out, app.ClosedQuote{Quote: q, ClosedAt: c.At})
 			}
 		}
@@ -207,9 +245,12 @@ func (s *store) ClosedQuotes(_ context.Context, _, responsible string, from, to 
 }
 
 func (s *store) FirstClosed(_ context.Context, _, responsible string) (time.Time, error) {
-	for _, c := range s.changes {
-		if c.To.Concluded() && (responsible == "" || c.Actor.UserID == responsible) {
-			return c.At, s.err
+	for i := range s.quotes {
+		q := s.present(i)
+		for _, c := range s.changes {
+			if c.QuoteID == q.ID && c.Version == q.Version && c.To.Concluded() && (responsible == "" || c.Actor.UserID == responsible) {
+				return c.At, s.err
+			}
 		}
 	}
 	return time.Time{}, app.ErrNoRow
@@ -268,6 +309,7 @@ type world struct {
 	svc      *app.Service
 	actors   *actors
 	store    *store
+	jobs     *jobs
 	attempts *attempts
 	clock    *clock.Fake
 	logs     *bytes.Buffer
@@ -278,9 +320,9 @@ var newYear = time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC)
 
 func newWorld(t *testing.T, role domain.Role) *world {
 	t.Helper()
-	w := &world{actors: &actors{p: app.Profile{UserName: "Ayşe", OrganizationName: "Acme", Role: role}}, store: &store{},
+	w := &world{actors: &actors{p: app.Profile{UserName: "Ayşe", OrganizationName: "Acme", Role: role}}, store: &store{}, jobs: &jobs{active: map[string]app.JobRef{}},
 		attempts: &attempts{}, clock: clock.NewFake(newYear), logs: &bytes.Buffer{}}
-	svc, err := app.NewService(app.Deps{Store: w.store, Actors: w.actors, TitleKeys: titleKeys{}, Attempts: w.attempts,
+	svc, err := app.NewService(app.Deps{Store: w.store, Actors: w.actors, Jobs: w.jobs, TitleKeys: titleKeys{}, Attempts: w.attempts,
 		Clock: w.clock, IDs: &ids{}, Log: slog.New(slog.NewTextHandler(w.logs, nil))})
 	if err != nil {
 		t.Fatal(err)

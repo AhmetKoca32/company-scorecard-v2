@@ -19,6 +19,8 @@ import (
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/domain"
 	idhttp "github.com/AhmetKoca32/company-scorecard-v2/internal/identity/http"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/identity/infra"
+	japp "github.com/AhmetKoca32/company-scorecard-v2/internal/jobs/app"
+	jinfra "github.com/AhmetKoca32/company-scorecard-v2/internal/jobs/infra"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/clock"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/db"
 	"github.com/AhmetKoca32/company-scorecard-v2/internal/platform/eventlog"
@@ -85,6 +87,7 @@ func start(t *testing.T) *stack {
 	}
 	identity := idhttp.New(idhttp.Options{Service: svc, Limiter: ratelimit.New(clk, 1000, time.Minute, 100), Now: clk.Now, Log: quiet})
 	quotes, err := qapp.NewService(qapp.Deps{Store: qinfra.NewPostgres(pool), Actors: qinfra.NewActors(svc), TitleKeys: qinfra.TitleKeys{},
+		Jobs:     qinfra.NewJobs(japp.NewQuoteJobs(jinfra.NewPostgres(pool))),
 		Attempts: qinfra.NewAttempts(eventlog.NewWriter(pool.Pool), clk), Clock: clk, IDs: infra.IDs{}, Log: quiet})
 	if err != nil {
 		t.Fatal(err)

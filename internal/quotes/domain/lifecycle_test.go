@@ -9,16 +9,16 @@ import (
 
 var (
 	allStatuses   = []QuoteStatus{StatusDraft, StatusSent, StatusRevising, StatusWon, StatusLost, StatusAbandoned}
-	allOperations = []Operation{OpSend, OpRevise, OpWin, OpLose, OpAbandon}
+	allOperations = []Operation{OpSend, OpRevise, OpWin, OpLose, OpAbandon, OpUndo}
 )
 
-// The table of spec 0007, cell by cell. An empty cell is refused.
+// The table of spec 0007 with the undoing of spec 0010, cell by cell. An empty cell is refused.
 func TestTransitions(t *testing.T) {
-	table := map[QuoteStatus][5]QuoteStatus{
-		StatusDraft:     {StatusSent, StatusDraft, "", "", StatusAbandoned},
-		StatusSent:      {"", StatusRevising, StatusWon, StatusLost, StatusAbandoned},
-		StatusRevising:  {StatusSent, StatusRevising, "", StatusLost, StatusAbandoned},
-		StatusWon:       {},
+	table := map[QuoteStatus][6]QuoteStatus{
+		StatusDraft:     {StatusSent, StatusDraft, "", "", StatusAbandoned, ""},
+		StatusSent:      {"", StatusRevising, StatusWon, StatusLost, StatusAbandoned, ""},
+		StatusRevising:  {StatusSent, StatusRevising, "", StatusLost, StatusAbandoned, ""},
+		StatusWon:       {"", "", "", "", "", StatusSent},
 		StatusLost:      {},
 		StatusAbandoned: {},
 	}
@@ -247,5 +247,30 @@ func TestStatusSince(t *testing.T) {
 		if got := StatusSince(at(1), changes[:n]); !got.Equal(at(want)) {
 			t.Errorf("after %d changes: since %s, want day %d", n, got, want)
 		}
+	}
+}
+
+// 0010/AC-15: the reason of an undone win and of a cancelled job.
+func TestReasonBounds(t *testing.T) {
+	for in, want := range map[string]string{
+		"": CodeRequired, " \n\t": CodeRequired, "\u200b\u2800": CodeRequired, "x": "",
+		strings.Repeat("ş", 500): "", " " + strings.Repeat("ş", 500) + "\n": "", strings.Repeat("ş", 501): CodeTooLong, "a\x00": CodeInvalid,
+	} {
+		if _, code := ReasonOf(in); code != want {
+			t.Errorf("%.20q: %q, want %q", in, code, want)
+		}
+	}
+	if got, _ := ReasonOf(" yanlış\nteklif "); got != "yanlış teklif" {
+		t.Errorf("stored as %q", got)
+	}
+}
+
+func TestLastUndo(t *testing.T) {
+	if _, ok := LastUndo([]Change{{Operation: OpSend}, {Operation: OpWin}}); ok {
+		t.Error("nothing was undone")
+	}
+	c, ok := LastUndo([]Change{{Version: 1, Operation: OpWin}, {Version: 2, Operation: OpUndo}, {Version: 3, Operation: OpWin}, {Version: 4, Operation: OpUndo}, {Version: 5, Operation: OpRevise}})
+	if !ok || c.Version != 4 {
+		t.Errorf("%+v %v", c, ok)
 	}
 }

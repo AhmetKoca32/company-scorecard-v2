@@ -1,0 +1,34 @@
+/* İşler ve Gelir, iş ayrıntısı ve gelir planı; liste, kart ve form kuralları quotes/quotes.css'tedir. Temel kurallar tek sütundur (767 px ve altı).
+   Oradaki bir kuralı değiştiren seçici iki sınıfı birden taşır (.q-chart.j-chart): paketteki sıra import'lara göre değişir, sonuç değişmez. */
+/* Altı ay telefonda da yan yanadır. */
+.q-chart.j-chart ul { flex-wrap: nowrap; gap: 10px; }
+.q-chart.j-chart li { flex-basis: 0; }
+.q-chart.j-chart b { font-size: 14px; white-space: nowrap; }
+
+.q-table.j-table :is(th, td):last-child { text-align: left; }
+.q-table.j-table td:nth-child(4) { font-weight: 400; }
+
+/* Plan tablosu: ay ve tutar */
+.q-history.j-plan table { min-width: 380px; }
+.q-history.j-plan :is(th, td):nth-child(2) { text-align: right; }
+.q-history.j-plan tfoot :is(th, td) { padding: 12px 14px; border-top: 2px solid var(--c-field-border); }
+.q-history.j-plan tfoot th { font-size: 16px; font-weight: 700; color: var(--c-text); }
+
+/* Plan formu */
+.q-choices.j-templates label { flex-basis: 140px; }
+.j-lines { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.j-line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+.j-line .field { flex: 1 1 200px; min-width: 0; }
+/* Etiketin boyu kadar iner: uyarı çıkınca da girişlerle aynı hizada kalır. */
+.j-remove { margin-top: 28px; }
+.j-preview { padding: 16px 20px; border-radius: 9px; background: var(--c-panel); font-variant-numeric: tabular-nums; }
+.j-preview h3 { margin: 0 0 6px; font-size: 16px; }
+.j-preview dl { margin: 0; }
+.j-preview dl > div { padding: 8px 0; display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid var(--c-empty-low); }
+.j-preview dl > div:last-child { padding-bottom: 0; border-top: 2px solid var(--c-field-border); font-weight: 700; }
+.j-preview dd { margin: 0; font-weight: 700; white-space: nowrap; }
+
+@media (min-width: 768px) {
+  .q-chart.j-chart ul { gap: 14px; }
+  .q-chart.j-chart b { font-size: 17px; }
+}

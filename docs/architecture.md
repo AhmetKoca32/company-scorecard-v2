@@ -18,7 +18,7 @@ OpenTelemetry + Grafana · k6 · Docker Compose (yerel ve test altyapısı).
 |---|---|---|
 | `identity` | Kurum, kullanıcı, rol, oturum, tenant çözümleme | Organization, User, oturum/token |
 | `quotes` | Müşteri kartı, teklif yaşam döngüsü, revizyon zinciri, kazanma (bugün: müşteri ekleme, teklif açma, açık teklif listesi ve toplamı, ayrıntı, revizyon, sonuçlandırma, sonuçlanan teklifler ve kazanma oranı) | Customer, Quote, QuoteRevision, teklif değişiklik kaydı (`quote_changes`), teklif sayacı |
-| `jobs` | İş, gelir planı satırları, tahsilat | Job, RevenueLine |
+| `jobs` | İş, gelir planı satırları, tahsilat (bugün: işi tekliften ya da doğrudan açma, planı değiştirme, iptal, kazancı geri alma, liste ve altı aylık dağılım; tahsilat henüz yok) | Job, gelir planı (`job_plans`), RevenueLine, iş değişiklik kaydı (`job_changes`), iş sayacı |
 | `expenses` | Gider ve tekrar kuralı | Expense |
 | `targets` | Hedef ve değişiklik tarihçesi | Target |
 | `scorecard` | Karne okuma modeli + Redis önbelleği (yalnız okur) | — (görünümler) |
@@ -37,7 +37,7 @@ Dizin düzeni: `cmd/api/` · `internal/<modül>/{domain,app,infra,http}/` · `we
 - Bir modül başka modülün verisine ihtiyaç duyarsa kendi `app`'inde port tanımlar, portu kendi `infra`'sı öteki modülün `app`'i ile uygular; `http`
   oturumu dışarıdan verilen işlevlerle okur, bağlama `cmd/api`'dedir ([ADR 0005](decisions/0005-scorecard-identity-port.md)).
 - **Tenant izolasyonu iki katmanlıdır:** her tabloda `tenant_id` + her sorguda zorunlu tenant koşulu + PostgreSQL RLS
-  (işlem başına `set_config('app.tenant_id', …, true)`, yalnız `tenant.WithTx`/`tenant.Bind` ile; değer oturumdan gelir). Başka kiracının
+  (işlem başına `set_config('app.tenant_id', …, true)`, yalnız `tenant.WithTx`/`tenant.Bind`/`tenant.Atomically` ile; değer oturumdan gelir). Başka kiracının
   kaydı **404** döner. İki rol: sahip (`scorecard`, migrasyon ve `setup`) ve çalışma zamanı (`scorecard_app`, RLS onu bağlar);
   `api` yanlış rolle başlamaz ([ADR 0004](decisions/0004-rls-two-role-model.md)).
 
@@ -46,7 +46,11 @@ Dizin düzeni: `cmd/api/` · `internal/<modül>/{domain,app,infra,http}/` · `we
 - Karnenin rakamı rolden bağımsız kurum toplamıdır (`quotes/app.Service.OpenTotal`); kullanıcının rolüne göre süzülen liste karneye bağlanmaz.
 - Teklifi değiştiren her işlem, kullanıcının gördüğü `version` ile gelir ve tek işlemde `quotes`'u, varsa yeni sürümü, `quote_changes` satırını ve olayı yazar;
   sürüm eskiyse hiçbiri yazılmaz ([ADR 0008](decisions/0008-quote-change-record.md)).
-- `quotes`, kişi adlarını kendi `Actors` portuyla `identity/app`'ten okur; `users` tablosuna bakmaz.
+- **İki modülün yazması gereken komut tek işlemdir** ([ADR 0010](decisions/0010-one-transaction-across-modules.md)): `jobs`, teklifi kazandırma, geri alma ve "İş aç"ı
+  `tenant.Atomically` içinde yürütür, teklif tarafını kendi `Quotes` portuyla `quotes/app`'e yaptırır. Uçları (`/quotes/{id}/win`, `/undo-win`, `/job`) `jobs/http`'dedir;
+  `/quotes/{id}/close` kazanmayı kabul etmez. `quotes` ters yönde yalnız teklifin işini okur. Kilit sırası: önce teklif, sonra iş. İçeride havuzdan ikinci bağlantı alınmaz.
+- Gelir planının satırlarını sunucu hesaplar. Web aynı hesabı yalnız önizleme için yapar; iki taraf `internal/jobs/domain/testdata/plan_cases.json` örneklerini koşar.
+- `quotes` ve `jobs`, kişi adlarını kendi `Actors` portuyla `identity/app`'ten okur; `users` tablosuna bakmaz.
 - Kiracı tabloları arasındaki yabancı anahtarlar birleşiktir ve yazan istekler tekrar anahtarı taşır ([ADR 0006](decisions/0006-quote-number-and-retry-key.md)).
 - `web/`: ekran adresteki `#` değerinden seçilir (`web/src/shell/route.ts`), yönlendirme kütüphanesi yoktur; menü ve üst bant `web/src/shell/Shell.tsx`'tedir. Rol yalnız
   menüyü belirler, yetki sunucudadır. "Bugün", kalan gün, toplam ve gruplar sunucuda hesaplanır; web yalnız yazar.

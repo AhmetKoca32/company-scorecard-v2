@@ -26,9 +26,9 @@ aktivite/görev takibi, dış API.
 | Customer | Müşteri | Hafif kart: unvan, iletişim, etiketler. Bir kurumda aynı unvan bir kez bulunur | CRM kaydı değildir. Unvan karşılaştırması büyük/küçük harfi, fazla boşluğu ve ı/i farkını gözetmez (IŞIK = ışık, İZMİR = Izmir) |
 | Quote | Teklif | `TKF-YYYY-NNN` kimlikli, sürümlü teklif | Revizyon ayrı teklif değildir |
 | Revision | Revizyon | Teklifin sürüm zincirindeki bir halka (R0, R1, …); salt-ekleme | Eski sürüm silinmez |
-| Job (contract) | İş (sözleşme) | Kazanılan teklifin dönüşümü; `İŞ-NNN` | Teklifsiz de açılabilir |
-| Revenue Line | Gelir Planı Satırı | İşin aylara dağıtılmış bir parçası | "Invoice" değildir |
-| Allocation template | Dağıtım şablonu | Tek seferlik / N eşit taksit / aylık tekrarlı / elle | — |
+| Job (contract) | İş (sözleşme) | Kazanılan teklifin dönüşümü; `İŞ-NNN`, yılla baştan başlamaz. Durumu AKTİF ya da İPTAL | Teklifsiz de açılabilir. İptal edilen iş silinmez, numarası yeniden kullanılmaz |
+| Revenue Line | Gelir Planı Satırı | İşin aylara dağıtılmış bir parçası: bir ay, bir tutar, bir durum (BEKLİYOR / TAHSİL EDİLDİ) | "Invoice" değildir |
+| Allocation template | Dağıtım şablonu | Tek seferlik / N eşit taksit / aylık tekrarlı / elle | Plan değişince eski plan kalır, son plan geçerlidir |
 | Collection | Tahsilat | Bir gelir planı satırının TAHSİL EDİLDİ olması | Gerçekleşmenin tek kaynağı |
 | Overdue collection | Geciken tahsilat | BEKLİYOR + dönemi geçmiş satır | Ayrı durum değil, hesaplanır |
 | Expense | Gider | Tarih, kategori, tutar, tekrar kuralı | — |
@@ -44,7 +44,8 @@ aktivite/görev takibi, dış API.
 
 ## Business rules
 - **BR-1** Teklif kimliği `TKF-YYYY-NNN` (kurum başına sayaç). Durumlar: TASLAK → GÖNDERİLDİ → (REVİZYONDA ⇄ GÖNDERİLDİ)
-  → KAZANILDI | KAYBEDİLDİ | VAZGEÇİLDİ. Tabloda olmayan geçiş reddedilir; sonuç geri alınamaz (spec 0007).
+  → KAZANILDI | KAYBEDİLDİ | VAZGEÇİLDİ. Tabloda olmayan geçiş reddedilir. Sonuçlardan yalnız KAZANILDI geri alınır (spec 0010): şirket sahibi gerekçe yazar, teklif
+  GÖNDERİLDİ olur, varsa aktif işi iptal edilir; oran ve toplamlar teklif hiç kazanılmamış gibi hesaplanır.
 
   | Durum | Gönderildi işaretle | Revizyon ekle | Kazanıldı | Kaybedildi | Vazgeçildi |
   |---|---|---|---|---|---|
@@ -56,7 +57,13 @@ aktivite/görev takibi, dış API.
   değiştirilmez; son sürüm geçerlidir.
 - **BR-3** KAYBEDİLDİ zorunlu bir kayıp nedeni koduyla kapanır (fiyat / rakip / zamanlama / diğer); kazanma oranı raporunu besler.
 - **BR-4** Teklif KAZANILDI olunca iş açılır. Sözleşme tutarı son sürümün tutarıdır; gelir planı satırları dağıtım
-  şablonuna göre oluşur. Şablonlar: tek seferlik / N eşit taksit / aylık tekrarlı (bitiş tarihi veya süre) / elle.
+  şablonuna göre oluşur. Şablonlar: tek seferlik / N eşit taksit / aylık tekrarlı (bitiş ayı) / elle. Teklif, işi ve planı tek onayla
+  birlikte kaydedilir; bir teklifin en çok bir aktif işi olur.
+  - Taksit 2–60, aylık tekrar 2–60 ay, elle 1–60 satır. Tutarlar tam liradır; bölünemeyen liralar ilk aylara birer birer eklenir.
+  - Ay, içinde bulunulan aydan 12 ay öncesi ile 24 ay sonrası arasında başlar (eski planın ilk ayı daha eskiyse o aydan) ve plan ilk aydan en çok 59 ay sonra biter.
+  - Aktif işin planı değiştirilebilir, sözleşme tutarı değişmez. Tahsilatı olan işin planı değişmez, işi iptal edilmez ve kazancı geri alınmaz.
+  - Tekliften açılan iş yalnız kazanç geri alınarak iptal olur; teklifsiz işi şirket sahibi gerekçeyle iptal eder.
+  - Kısmi tahsilatta satır ikiye bölünecek (B-4 kararı): bir satırın hep tek durumu olur. Bölme tahsilat spec'indedir.
 - **BR-5** İş doğrudan (teklifsiz) açılabilir; `quote_id` boş olabilir. Zincir zorunlu değildir.
 - **BR-6** GECİKTİ ayrı durum değildir: BEKLİYOR + dönemi geçmiş = GECİKTİ (hesaplanır). Karne tabloları sorgu/görünümdür;
   ayrı tablo tutulmaz.
@@ -74,7 +81,7 @@ aktivite/görev takibi, dış API.
 - **I-2** Teklif sürümleri, EventLog ve hedef tarihçesi asla güncellenmez ya da silinmez.
 - **I-3** Gerçekleşme hiçbir yerde elle girilmez ve yalnızca TAHSİL EDİLDİ satırlardan türetilir.
 - **I-4** Para `float` ile temsil edilmez; tutarlar tamsayı minör birimdir.
-- **I-5** Eşit/tekrarlı şablonla dağıtılan gelir planı satırlarının toplamı sözleşme tutarına eşittir (artan kuruş deterministik dağıtılır).
+- **I-5** Her gelir planının satır toplamı sözleşme tutarına eşittir, elle dağıtımda da (artan lira deterministik dağıtılır; veritabanı işlem biterken denetler).
 - **I-6** Public onay işlemi tutar/revizyon özetini gösterir ve onaydan sonra onay kaydı değiştirilemez; onay IP + zaman damgasıyla EventLog'a yazılır.
 - **I-7** Karne rakamları kaynak tablolardan hesaplanır; önbellek yalnızca hız içindir ve yazan her komutta ilgili anahtarlar düşürülür.
 
