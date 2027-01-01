@@ -1,6 +1,6 @@
 # Spec 0010 — İş ve gelir planı
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0010-plan.md`
 - Self-critique: done
@@ -85,40 +85,40 @@ Bilinçli olarak yapılmayanlar: tahsilat işaretleme, hedefler, giderler; karne
 - Split: proposed kazanılan tekliften iş ve plan / teklifsiz iş ve geri alma; kept as one — AhmetKoca32, 2026-12-28, iki parça aynı formu, planı ve yetki kurallarını paylaşır.
 
 ## Acceptance criteria
-- [ ] AC-1 — Teklif "Kazanıldı" ile sonuçlanınca iş açılır: numarası sıradaki `İŞ-NNN`, başlığı ve müşterisi teklifin, sözleşme tutarı son sürümün tutarıdır (R0 ₺360.000, R1 ₺340.000 → ₺340.000). İkisinden biri kaydedilemezse hiçbiri kaydedilmez.
-- [ ] AC-2 — Plansız ya da geçersiz planlı "Kazanıldı" isteği reddedilir; teklif, iş ve olay günlüğü değişmez. Kaybedildi ve Vazgeçildi plan istemez ve iş açmaz.
-- [ ] AC-3 — Onay adımı sonucu, tutarı, sürümü, dağıtımı ve ay aralığını gösterir; "Geri" hiçbir şey kaydetmez ve yazılanlar kalır.
-- [ ] AC-4 — Önceden kazanılmış teklifte iş kendiliğinden açılmaz, ayrıntıda "Henüz açılmadı" ve "İş aç" görünür; "İş aç" son sürümün tutarıyla iş açar. Aktif işi olan teklifte düğme yoktur ve ikinci iş isteği reddedilir.
-- [ ] AC-5 — Sahip teklifsiz iş açar; form içinden eklenen müşteri seçili gelir. Müşterisiz, başlıksız ya da ₺0 / ₺1.000.000.000 / kuruşlu tutarlı iş kaydedilmez; uyarı alanında görünür, girilenler kalır.
-- [ ] AC-6 — Tek seferlik tek satır üretir. Eşit taksit: ₺100.000 / 3 → ₺33.334, ₺33.333, ₺33.333; ₺5 / 3 → ₺2, ₺2, ₺1. Aylık tekrarlı Kasım 2026 – Şubat 2027 dört satırdır. Önizleme ile kaydedilen satırlar aynıdır.
-- [ ] AC-7 — Geçerli her tutar ve ay sayısında eşit taksit ve aylık tekrarlı satırlarının toplamı sözleşme tutarına eşittir, satırlar arası fark en çok ₺1'dir. Toplamı tutmayan plan veritabanına da yazılamaz.
-- [ ] AC-8 — Teklifsiz aylık tekrarlı işte ₺15.000 × 12 ay → ₺180.000 sözleşme tutarı; çarpım ₺999.999.999'u aşarsa kaydedilmez.
-- [ ] AC-9 — Elle dağıtım: toplam ₺1 eksik ya da fazlaysa, bir ay iki kez girilirse, satır ₺0 ise ya da 61 satır varsa kaydedilmez ve ilgili uyarı görünür; 1 ve 60 satır, aralı aylar kabul edilir. Şablondan "Elle"ye geçince satırlar hazır gelir.
-- [ ] AC-10 — Sınırlar: taksit 2 ve 60 kabul, 1 ve 61 ret; ilk ay 12 ay önce ve 24 ay sonra kabul, 13 ve 25 ret; son ay ilk aydan 59 ay sonra kabul, 60 ret; ay sayısı liradan çoksa ret. 31 Aralık 23:30 UTC'de `Europe/Istanbul` kurumunda "bu ay" Ocak'tır.
-- [ ] AC-11 — Sahip planı değiştirir: yeni plan görünür, sözleşme tutarı aynı kalır, önceki planın satırları veritabanında değişmeden durur. Form geçerli planla açılır; ilk ayı 12 aydan eski plan da ay değiştirilmeden kaydedilebilir.
-- [ ] AC-12 — Sahip teklifsiz işi gerekçeyle iptal eder; iş "İptal edilen"e geçer, toplamdan ve aylık dağılımdan düşer, sonraki iş yeni numara alır. İptal edilmiş işte işlem düğmesi yoktur, istek reddedilir. Tekliften açılan işin tek başına iptali reddedilir.
-- [ ] AC-13 — Sahip "Kazanıldı"yı geri alır: teklif "Gönderildi" olur, dört açık gösterime döner, "Sonuçlanan"dan çıkar, işi iptal olur; hepsi birlikte olur ya da hiçbiri olmaz. 6 kazanılan, 2 kaybedilen varken biri geri alınınca oran %75'ten %71'e iner; önceki çeyrekte kazanılan da aynı şekilde çıkar.
-- [ ] AC-14 — Geri alınan teklif yeniden gönderilmeden kazanılabilir, revize edilebilir, kaybedilebilir; yeniden kazanılınca yeni numarayla iş açılır, eski iş iptal kalır. İşi olmayan kazanılmış teklif de geri alınır. Kaybedildi ve Vazgeçildi için geri alma reddedilir.
-- [ ] AC-15 — Boş, yalnız boşluk ya da 501 karakterlik gerekçeyle geri alma ve iptal kaydedilmez; 1 ve 500 karakter kabul edilir. Geri alınan teklifin ayrıntısında tarih, kişi ve gerekçe görünür.
-- [ ] AC-16 — Tahsil edilmiş satırı olan işte (test verisiyle) plan değiştirme, iptal ve geri alma reddedilir, "Bu işte tahsilat var; işlem yapılamaz." görünür ve hiçbir şey değişmez.
-- [ ] AC-17 — Saklanan plan, aynı ayda biri bekleyen biri tahsil edilmiş iki satırı (test verisiyle) kabul eder; iş toplamı ve ayın toplamı değişmez.
-- [ ] AC-18 — Yetki tablosunun her hücresi doğrudan istekle sınanır: izinli işlem olur, izinsiz işlem reddedilir ve veriyi değiştirmez. Ekranda izinsiz işlemin düğmesi yoktur; görüntüleyicinin menüsünde "İşler ve Gelir" yoktur.
-- [ ] AC-19 — Satış yalnız sorumlusu olduğu tekliflerin işlerini, toplamını ve aylık dağılımını görür; başkasının ve teklifsiz işi açma isteği "İş bulunamadı" ile aynı yanıtı alır.
-- [ ] AC-20 — Başka şirketin işine ve teklifine yapılan her istek var olmayan kayıtla aynı yanıtı alır ve hiçbir şeyi değiştirmez; A'nın işleri B'nin listesini, toplamlarını ve iş numarasını etkilemez. Başka şirketin müşterisiyle iş açılamaz.
-- [ ] AC-21 — Aynı teklife ya da işe aynı anda gelen iki farklı işlemden yalnız biri kaydedilir; ekranı eski kalan kullanıcı "… siz bakarken değişti" uyarısını ve güncel hali görür. Aynı anda açılan iki iş farklı numara alır.
-- [ ] AC-22 — Yanıtı kaybolan iş açma, plan değiştirme, iptal ve geri alma aynen yeniden denenince tek kayıt ve tek olay kalır, kullanıcı başarı mesajını görür. İşlem sürerken düğme yeniden gönderilemez; başarısız olursa hata ve destek kodu görünür, girilenler kalır.
-- [ ] AC-23 — İş açma, plan değiştirme, iptal ve geri alma olay günlüğünde kişi, zaman, iş ve varsa teklifle yer alır. Görünmeyen işe istek de yazılır; dakikalık sınırı aşan istek reddedilir ve yazılmaz. Tutar, başlık ve gerekçe uygulama günlüğünde bulunmaz.
-- [ ] AC-24 — "Aktif" listesi yeniden eskiye sıralıdır; toplam, adet ve altı aylık dağılım listedeki işlerin planıyla aynıdır, plansız ay ₺0'dır, yıl geçişi doğrudur. "İptal edilen" yalnız iptal edilenleri gösterir. Karnede yalnız "Açık teklif hattı" değişir.
-- [ ] AC-25 — İş ayrıntısı bütün alanlarını gösterir; yenilenince aynı iş açılır, geri tuşu gelinen yere döner; tekliften işe ve işten teklife gidilir. Finansın ve satışın ayrıntısında düğme yoktur.
-- [ ] AC-26 — Liste ve ayrıntı yüklenirken yükleniyor metni; sunucu ya da ağ hatasında ve 10 saniyede yanıt gelmeyince hata, destek kodu ve "Tekrar dene" görünür. İki görünümün boş metinleri role göre doğrudur.
-- [ ] AC-27 — Yeni ekranlardaki tüm öğelere Tab ile erişilir ve etiketlidir; ekran, form ve adım değişince odak yeni içeriğe, geçersiz kayıtta ilk hatalı alana, satır silinince komşu satıra gider; önizleme toplamı ve fark duyurulur; metin kontrastı en az 4.5:1'dir.
+- [x] AC-1 — Teklif "Kazanıldı" ile sonuçlanınca iş açılır: numarası sıradaki `İŞ-NNN`, başlığı ve müşterisi teklifin, sözleşme tutarı son sürümün tutarıdır (R0 ₺360.000, R1 ₺340.000 → ₺340.000). İkisinden biri kaydedilemezse hiçbiri kaydedilmez.
+- [x] AC-2 — Plansız ya da geçersiz planlı "Kazanıldı" isteği reddedilir; teklif, iş ve olay günlüğü değişmez. Kaybedildi ve Vazgeçildi plan istemez ve iş açmaz.
+- [x] AC-3 — Onay adımı sonucu, tutarı, sürümü, dağıtımı ve ay aralığını gösterir; "Geri" hiçbir şey kaydetmez ve yazılanlar kalır.
+- [x] AC-4 — Önceden kazanılmış teklifte iş kendiliğinden açılmaz, ayrıntıda "Henüz açılmadı" ve "İş aç" görünür; "İş aç" son sürümün tutarıyla iş açar. Aktif işi olan teklifte düğme yoktur ve ikinci iş isteği reddedilir.
+- [x] AC-5 — Sahip teklifsiz iş açar; form içinden eklenen müşteri seçili gelir. Müşterisiz, başlıksız ya da ₺0 / ₺1.000.000.000 / kuruşlu tutarlı iş kaydedilmez; uyarı alanında görünür, girilenler kalır.
+- [x] AC-6 — Tek seferlik tek satır üretir. Eşit taksit: ₺100.000 / 3 → ₺33.334, ₺33.333, ₺33.333; ₺5 / 3 → ₺2, ₺2, ₺1. Aylık tekrarlı Kasım 2026 – Şubat 2027 dört satırdır. Önizleme ile kaydedilen satırlar aynıdır.
+- [x] AC-7 — Geçerli her tutar ve ay sayısında eşit taksit ve aylık tekrarlı satırlarının toplamı sözleşme tutarına eşittir, satırlar arası fark en çok ₺1'dir. Toplamı tutmayan plan veritabanına da yazılamaz.
+- [x] AC-8 — Teklifsiz aylık tekrarlı işte ₺15.000 × 12 ay → ₺180.000 sözleşme tutarı; çarpım ₺999.999.999'u aşarsa kaydedilmez.
+- [x] AC-9 — Elle dağıtım: toplam ₺1 eksik ya da fazlaysa, bir ay iki kez girilirse, satır ₺0 ise ya da 61 satır varsa kaydedilmez ve ilgili uyarı görünür; 1 ve 60 satır, aralı aylar kabul edilir. Şablondan "Elle"ye geçince satırlar hazır gelir.
+- [x] AC-10 — Sınırlar: taksit 2 ve 60 kabul, 1 ve 61 ret; ilk ay 12 ay önce ve 24 ay sonra kabul, 13 ve 25 ret; son ay ilk aydan 59 ay sonra kabul, 60 ret; ay sayısı liradan çoksa ret. 31 Aralık 23:30 UTC'de `Europe/Istanbul` kurumunda "bu ay" Ocak'tır.
+- [x] AC-11 — Sahip planı değiştirir: yeni plan görünür, sözleşme tutarı aynı kalır, önceki planın satırları veritabanında değişmeden durur. Form geçerli planla açılır; ilk ayı 12 aydan eski plan da ay değiştirilmeden kaydedilebilir.
+- [x] AC-12 — Sahip teklifsiz işi gerekçeyle iptal eder; iş "İptal edilen"e geçer, toplamdan ve aylık dağılımdan düşer, sonraki iş yeni numara alır. İptal edilmiş işte işlem düğmesi yoktur, istek reddedilir. Tekliften açılan işin tek başına iptali reddedilir.
+- [x] AC-13 — Sahip "Kazanıldı"yı geri alır: teklif "Gönderildi" olur, dört açık gösterime döner, "Sonuçlanan"dan çıkar, işi iptal olur; hepsi birlikte olur ya da hiçbiri olmaz. 6 kazanılan, 2 kaybedilen varken biri geri alınınca oran %75'ten %71'e iner; önceki çeyrekte kazanılan da aynı şekilde çıkar.
+- [x] AC-14 — Geri alınan teklif yeniden gönderilmeden kazanılabilir, revize edilebilir, kaybedilebilir; yeniden kazanılınca yeni numarayla iş açılır, eski iş iptal kalır. İşi olmayan kazanılmış teklif de geri alınır. Kaybedildi ve Vazgeçildi için geri alma reddedilir.
+- [x] AC-15 — Boş, yalnız boşluk ya da 501 karakterlik gerekçeyle geri alma ve iptal kaydedilmez; 1 ve 500 karakter kabul edilir. Geri alınan teklifin ayrıntısında tarih, kişi ve gerekçe görünür.
+- [x] AC-16 — Tahsil edilmiş satırı olan işte (test verisiyle) plan değiştirme, iptal ve geri alma reddedilir, "Bu işte tahsilat var; işlem yapılamaz." görünür ve hiçbir şey değişmez.
+- [x] AC-17 — Saklanan plan, aynı ayda biri bekleyen biri tahsil edilmiş iki satırı (test verisiyle) kabul eder; iş toplamı ve ayın toplamı değişmez.
+- [x] AC-18 — Yetki tablosunun her hücresi doğrudan istekle sınanır: izinli işlem olur, izinsiz işlem reddedilir ve veriyi değiştirmez. Ekranda izinsiz işlemin düğmesi yoktur; görüntüleyicinin menüsünde "İşler ve Gelir" yoktur.
+- [x] AC-19 — Satış yalnız sorumlusu olduğu tekliflerin işlerini, toplamını ve aylık dağılımını görür; başkasının ve teklifsiz işi açma isteği "İş bulunamadı" ile aynı yanıtı alır.
+- [x] AC-20 — Başka şirketin işine ve teklifine yapılan her istek var olmayan kayıtla aynı yanıtı alır ve hiçbir şeyi değiştirmez; A'nın işleri B'nin listesini, toplamlarını ve iş numarasını etkilemez. Başka şirketin müşterisiyle iş açılamaz.
+- [x] AC-21 — Aynı teklife ya da işe aynı anda gelen iki farklı işlemden yalnız biri kaydedilir; ekranı eski kalan kullanıcı "… siz bakarken değişti" uyarısını ve güncel hali görür. Aynı anda açılan iki iş farklı numara alır.
+- [x] AC-22 — Yanıtı kaybolan iş açma, plan değiştirme, iptal ve geri alma aynen yeniden denenince tek kayıt ve tek olay kalır, kullanıcı başarı mesajını görür. İşlem sürerken düğme yeniden gönderilemez; başarısız olursa hata ve destek kodu görünür, girilenler kalır.
+- [x] AC-23 — İş açma, plan değiştirme, iptal ve geri alma olay günlüğünde kişi, zaman, iş ve varsa teklifle yer alır. Görünmeyen işe istek de yazılır; dakikalık sınırı aşan istek reddedilir ve yazılmaz. Tutar, başlık ve gerekçe uygulama günlüğünde bulunmaz.
+- [x] AC-24 — "Aktif" listesi yeniden eskiye sıralıdır; toplam, adet ve altı aylık dağılım listedeki işlerin planıyla aynıdır, plansız ay ₺0'dır, yıl geçişi doğrudur. "İptal edilen" yalnız iptal edilenleri gösterir. Karnede yalnız "Açık teklif hattı" değişir.
+- [x] AC-25 — İş ayrıntısı bütün alanlarını gösterir; yenilenince aynı iş açılır, geri tuşu gelinen yere döner; tekliften işe ve işten teklife gidilir. Finansın ve satışın ayrıntısında düğme yoktur.
+- [x] AC-26 — Liste ve ayrıntı yüklenirken yükleniyor metni; sunucu ya da ağ hatasında ve 10 saniyede yanıt gelmeyince hata, destek kodu ve "Tekrar dene" görünür. İki görünümün boş metinleri role göre doğrudur.
+- [x] AC-27 — Yeni ekranlardaki tüm öğelere Tab ile erişilir ve etiketlidir; ekran, form ve adım değişince odak yeni içeriğe, geçersiz kayıtta ilk hatalı alana, satır silinince komşu satıra gider; önizleme toplamı ve fark duyurulur; metin kontrastı en az 4.5:1'dir.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
